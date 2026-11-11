@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>QuestDay – Deine Alltags-Overworld</title>
+
+  <!-- iOS Progressive Web App (PWA) Meta Tags -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="QuestDay" />
+  <meta name="theme-color" content="#10b981" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='24' fill='%2310b981'/><text x='50' y='68' font-size='56' text-anchor='middle'>🗺️</text></svg>" />
+
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <link rel="stylesheet" href="./css/styles.css" />
+</head>
+<body class="bg-slate-100 text-slate-900 min-h-screen flex flex-col items-center justify-start sm:justify-center sm:py-6">
+
+  <!-- Toast Notification Layer -->
+  <div id="toast-container" class="fixed top-4 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-2 pointer-events-none w-full max-w-xs px-3"></div>
+
+  <!-- iPhone PWA App Container -->
+  <div class="w-full max-w-[430px] bg-slate-50 sm:rounded-[38px] sm:border-[6px] sm:border-slate-800 sm:shadow-2xl flex flex-col min-h-screen sm:min-h-[820px] sm:max-h-[880px] overflow-hidden relative">
+
+    <!-- Sticky Top HUD (Arcade Cozy Header + 7-Day World Switcher) -->
+    <header id="top-hud" class="bg-white/95 backdrop-blur border-b-2 border-slate-200 px-3.5 pt-3 pb-2.5 sticky top-0 z-30"></header>
+
+    <!-- Scrollable Main Viewport -->
+    <main id="main-viewport" class="flex-1 overflow-y-auto px-3.5 pt-3 pb-24"></main>
+
+    <!-- Sticky iOS Bottom Tab Navigation -->
+    <nav id="bottom-nav" class="bg-white/95 backdrop-blur border-t-2 border-slate-200 px-2.5 py-1.5 flex items-center justify-between gap-1 sticky bottom-0 z-30" style="padding-bottom: calc(0.375rem + var(--safe-bottom));"></nav>
+
+    <!-- Modal Overlay Root -->
+    <div id="modal-root"></div>
+  </div>
+
+  <script src="./js/data.js"></script>
+  <script src="./js/scheduler.js"></script>
+  <script src="./js/app.js"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>
