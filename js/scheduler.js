@@ -209,6 +209,7 @@ window.QuestScheduler = (function () {
 
         day.nodes.push({
           id: 'node-ev-' + ev.id,
+          eventId: ev.id,
           type: 'event',
           title: ev.title,
           category: ev.category || 'work',
@@ -254,7 +255,7 @@ window.QuestScheduler = (function () {
         let ptr = 0;
 
         weekGroups.forEach((g) => {
-          if (proj.pausedWeek === g.key) return;
+          if (proj.pausedWeek === g.key || (proj.pausedWeeks && proj.pausedWeeks[g.key])) return;
           const doneInWeek = bonusLog.filter(
             (e) => e.type === 'session' && e.projectId === proj.id && e.weekKey === g.key
           ).length;
@@ -521,15 +522,16 @@ window.QuestScheduler = (function () {
 
         // Visible "Lagerfeuer-Rast" after hard tasks & project sessions (within Feierabend-Cut)
         if (boss && slot.end + day.campfireMinutes <= ambition.workEndHour * 60) {
+          const campId = 'node-camp-' + task.id;
           day.nodes.push({
-            id: 'node-camp-' + task.id,
+            id: campId,
             type: 'campfire',
             title: 'Lagerfeuer-Rast & Durchatmen',
             dateStr: day.dateStr,
             startTime: minToTime(slot.end),
             endTime: minToTime(slot.end + day.campfireMinutes),
             durationMinutes: day.campfireMinutes,
-            completed: false,
+            completed: Boolean(state.completedCampfires && state.completedCampfires[campId]),
             linkedTaskId: task.id,
             linkedProjectId: isSession ? task.projectId : null
           });

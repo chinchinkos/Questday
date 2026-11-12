@@ -1,7 +1,7 @@
 // QuestDay – Main Application Logic, WebAudio SFX & Interactive UI
 
 (function () {
-  const STORAGE_KEY = 'questday_state_v3';
+  const STORAGE_KEY = 'questday_state_v4';
 
   // Deterministic pseudo-random generator (same date -> same Basar position & items all day long)
   function seededRandom(seedStr) {
@@ -86,14 +86,6 @@
 
   function createStarterState() {
     const todayStr = window.QuestScheduler.toDateStr(new Date());
-    const d1 = window.QuestScheduler.addDays(todayStr, 1);
-    const d2 = window.QuestScheduler.addDays(todayStr, 2);
-    const d3 = window.QuestScheduler.addDays(todayStr, 3);
-    const d4 = window.QuestScheduler.addDays(todayStr, 4);
-    const d5 = window.QuestScheduler.addDays(todayStr, 5);
-    const d14 = window.QuestScheduler.addDays(todayStr, 14);
-    const d19 = window.QuestScheduler.addDays(todayStr, 19);
-    const d42 = window.QuestScheduler.addDays(todayStr, 42);
 
     return {
       todayStr,
@@ -110,13 +102,13 @@
         social: 1.0,
         project: 1.0
       },
-      coins: 140,
-      xp: 320,
-      level: 4,
-      streak: 5,
+      coins: 0,
+      xp: 0,
+      level: 1,
+      streak: 0,
       soundEnabled: true,
-      gcalConnected: true,
-      gcalAccount: 'mein.kalender@gmail.com',
+      gcalConnected: false,
+      gcalAccount: '',
       shieldedDays: {},
       dailyChallengeState: {
         dateStr: todayStr,
@@ -124,13 +116,41 @@
         completed: false,
         rerollsLeft: 1
       },
-      feedbackHistory: [
-        {
-          weekLabel: 'Letzte Woche',
-          rating: 'good',
-          note: 'Pensum war gut machbar, Pausen vor langen Aufgaben haben sehr geholfen.'
-        }
-      ],
+      feedbackHistory: [],
+      events: [],
+      tasks: [],
+      projects: [],
+      bonusLog: [],
+      bonusWorldIndex: 0,
+      archivedWorlds: [],
+      worldView: 'day', // 'day' | 'bonus'
+      rewards: window.QUESTDAY_DATA.defaultRewards.map((r) => ({ ...r })),
+      inventory: {}, // itemId -> count (Power-ups & Belohnungs-Gutscheine)
+      shopState: { dateStr: todayStr, purchases: {} },
+      breakBoosts: {},
+      coinStarActive: 0
+    };
+  }
+
+  function createDemoState() {
+    const todayStr = window.QuestScheduler.toDateStr(new Date());
+    const d1 = window.QuestScheduler.addDays(todayStr, 1);
+    const d2 = window.QuestScheduler.addDays(todayStr, 2);
+    const d3 = window.QuestScheduler.addDays(todayStr, 3);
+    const d4 = window.QuestScheduler.addDays(todayStr, 4);
+    const d5 = window.QuestScheduler.addDays(todayStr, 5);
+    const d14 = window.QuestScheduler.addDays(todayStr, 14);
+    const d19 = window.QuestScheduler.addDays(todayStr, 19);
+    const d42 = window.QuestScheduler.addDays(todayStr, 42);
+
+    return {
+      ...createStarterState(),
+      coins: 140,
+      xp: 320,
+      level: 4,
+      streak: 5,
+      gcalConnected: true,
+      gcalAccount: 'mein.kalender@gmail.com',
       events: [
         {
           id: 'ev-1',
@@ -183,7 +203,7 @@
           deadline: todayStr,
           durationMinutes: 90,
           hpTotal: 90,
-          hpRemaining: 60, // 1x 30-Min-Etappe bereits geschafft!
+          hpRemaining: 60,
           completed: false
         },
         {
@@ -229,7 +249,6 @@
           completed: false
         }
       ],
-      // Großprojekt (mit Meilensteinen) + mittelfristiges Projekt (ohne Meilensteine)
       projects: [
         {
           id: 'proj-ba',
@@ -260,21 +279,12 @@
           ]
         }
       ],
-      // Fortschritts-Logbuch der Bonuswelt (abgeschlossene Sessions & Meilensteine)
       bonusLog: [
         seedSession('proj-ba', 'ms-ba-1', 'Bachelorarbeit – Kapitel 1 bis 3', 'Literaturrecherche', 1, 4, lastWeek(-5)),
         seedSession('proj-ba', 'ms-ba-1', 'Bachelorarbeit – Kapitel 1 bis 3', 'Literaturrecherche', 2, 4, lastWeek(-5)),
         seedSession('proj-balkon', 'ms-balkon', 'Balkon-Makeover', 'Balkon-Makeover', 1, 4, lastWeek(-3)),
         seedSession('proj-ba', 'ms-ba-1', 'Bachelorarbeit – Kapitel 1 bis 3', 'Literaturrecherche', 3, 4, lastWeek(-2))
-      ],
-      bonusWorldIndex: 0,
-      archivedWorlds: [],
-      worldView: 'day', // 'day' | 'bonus'
-      rewards: window.QUESTDAY_DATA.defaultRewards.map((r) => ({ ...r })),
-      inventory: {}, // itemId -> count (Power-ups & Belohnungs-Gutscheine)
-      shopState: { dateStr: todayStr, purchases: {} },
-      breakBoosts: {},
-      coinStarActive: 0
+      ]
     };
   }
 
@@ -314,6 +324,8 @@
     s.rewards = s.rewards || window.QUESTDAY_DATA.defaultRewards.map((r) => ({ ...r }));
     s.inventory = s.inventory || {};
     s.breakBoosts = s.breakBoosts || {};
+    s.completedCampfires = s.completedCampfires || {};
+    s.lastActiveDate = s.lastActiveDate || null;
     s.coinStarActive = s.coinStarActive || 0;
     if (!s.shopState || s.shopState.dateStr !== s.todayStr) {
       s.shopState = { dateStr: s.todayStr, purchases: {} };
@@ -365,6 +377,10 @@
     }
     state.coins = Math.max(0, (state.coins || 0) + coinsDelta);
     state.xp = Math.max(0, (state.xp || 0) + xpDelta);
+    if ((coinsDelta > 0 || xpDelta > 0) && state.lastActiveDate !== state.todayStr) {
+      state.streak = (state.streak || 0) + 1;
+      state.lastActiveDate = state.todayStr;
+    }
     const newLevel = Math.floor(state.xp / 100) + 1;
     const leveledUp = newLevel > state.level;
     state.level = newLevel;
@@ -529,121 +545,376 @@
     }
   }
 
-  // 7 Distinct World Biomes (One for each day of the week)
+  // 7 Distinct Paper Mario Craft World Biomes (One for each day of the week)
   const WORLD_BIOMES = [
     {
+      id: 'meadow',
       name: 'Pilz-Wiesen',
-      sub: 'Grüne Hügel & Flussbrücke',
+      sub: 'Port Prisma Dorf & Flussbrücke',
       icon: '🍄',
       bannerGrad: 'from-emerald-600 via-teal-600 to-sky-600',
-      skyGrad: 'linear-gradient(180deg, #7dd3fc 0%, #bae6fd 22%, #bbf7d0 52%, #86efac 100%)',
-      hillBack: '#4ade80',
-      hillFront: '#22c55e',
-      hillSpot: '#86efac',
-      roadBorder: '#b45309',
-      roadFill: '#fde68a',
-      roadDots: '#ffffff',
+      paperCanvasBg: 'linear-gradient(180deg, #a7d8a8 0%, #c8e6a3 32%, #a3d99c 68%, #8bcf8a 100%)',
+      zonePatchA: '#993e3e',
+      zonePatchB: '#7ab874',
+      hillBack: '#65b368',
+      hillFront: '#3c994a',
+      hillSpot: '#a8e6a1',
+      waterColor: '#5fa8d3',
+      roadBorder: '#64748b',
+      roadFill: '#e2e8f0',
+      roadShine: '#ffffff',
+      roadDoneBorder: '#065f46',
+      roadDoneFill: '#6ee7b7',
       decoLeft: '🍄',
       decoRight: '🌻',
-      treeIcon: '🌳'
+      treeIcon: '🌲'
     },
     {
+      id: 'beach',
       name: 'Yoshi-Lagune',
       sub: 'Türkise Bucht & Sonnen-Inseln',
       icon: '🏝️',
       bannerGrad: 'from-cyan-600 via-sky-600 to-blue-600',
-      skyGrad: 'linear-gradient(180deg, #38bdf8 0%, #7dd3fc 25%, #99f6e4 58%, #fef08a 100%)',
-      hillBack: '#2dd4bf',
-      hillFront: '#14b8a6',
+      paperCanvasBg: 'linear-gradient(180deg, #93d5e6 0%, #e7d7b1 28%, #9be0d6 65%, #e3cfa0 100%)',
+      zonePatchA: '#3b82b6',
+      zonePatchB: '#ebd6a7',
+      hillBack: '#2ca9a0',
+      hillFront: '#1f8a85',
       hillSpot: '#99f6e4',
-      roadBorder: '#d97706',
+      waterColor: '#38bdf8',
+      roadBorder: '#92400e',
       roadFill: '#fef3c7',
-      roadDots: '#f59e0b',
+      roadShine: '#ffffff',
+      roadDoneBorder: '#0f766e',
+      roadDoneFill: '#5eead4',
       decoLeft: '🐚',
-      decoRight: '🦀',
+      decoRight: '🏖️',
       treeIcon: '🌴'
     },
     {
+      id: 'forest',
       name: 'Flüster-Wald',
-      sub: 'Leuchtpilze & Alte Wipfel',
+      sub: 'Tannen-Diorama & Waldhütten',
       icon: '🌲',
       bannerGrad: 'from-teal-700 via-emerald-700 to-green-700',
-      skyGrad: 'linear-gradient(180deg, #a7f3d0 0%, #6ee7b7 30%, #34d399 68%, #10b981 100%)',
-      hillBack: '#059669',
-      hillFront: '#047857',
-      hillSpot: '#34d399',
+      paperCanvasBg: 'linear-gradient(180deg, #82b591 0%, #6da37f 35%, #5c916d 70%, #4b7d5b 100%)',
+      zonePatchA: '#3d694b',
+      zonePatchB: '#95bfa1',
+      hillBack: '#39734f',
+      hillFront: '#285c3d',
+      hillSpot: '#6bb886',
+      waterColor: '#4895b5',
       roadBorder: '#78350f',
-      roadFill: '#fcd34d',
-      roadDots: '#fef3c7',
+      roadFill: '#f3e1b8',
+      roadShine: '#fffbeb',
+      roadDoneBorder: '#065f46',
+      roadDoneFill: '#6ee7b7',
       decoLeft: '🍄',
-      decoRight: '🦌',
+      decoRight: '🪵',
       treeIcon: '🌲'
     },
     {
+      id: 'desert',
       name: 'Gold-Dünen',
-      sub: 'Oasen-Pfad & Sonnen-Pyramiden',
+      sub: 'Papp-Canyon & Wüsten-Lokomotive',
       icon: '🏜️',
       bannerGrad: 'from-amber-600 via-orange-600 to-yellow-600',
-      skyGrad: 'linear-gradient(180deg, #fde047 0%, #fed7aa 28%, #fde68a 65%, #fcd34d 100%)',
-      hillBack: '#f59e0b',
-      hillFront: '#d97706',
-      hillSpot: '#fde68a',
-      roadBorder: '#92400e',
-      roadFill: '#fef3c7',
-      roadDots: '#b45309',
+      paperCanvasBg: 'linear-gradient(180deg, #e7c99b 0%, #dfb881 35%, #d6a96e 70%, #cca064 100%)',
+      zonePatchA: '#b87642',
+      zonePatchB: '#edd7b4',
+      hillBack: '#c98849',
+      hillFront: '#a66832',
+      hillSpot: '#f3d4a0',
+      waterColor: '#56a3a6',
+      roadBorder: '#78350f',
+      roadFill: '#f8ebd2',
+      roadShine: '#ffffff',
+      roadDoneBorder: '#b45309',
+      roadDoneFill: '#fde047',
       decoLeft: '🌵',
-      decoRight: '🐪',
-      treeIcon: '🌴'
+      decoRight: '🚂',
+      treeIcon: '🏜️'
     },
     {
+      id: 'clouds',
       name: 'Wolken-Gipfel',
-      sub: 'Schwebende Himmels-Inseln',
+      sub: 'Schwebende Papier-Inseln & Origami',
       icon: '☁️',
       bannerGrad: 'from-sky-500 via-indigo-500 to-purple-600',
-      skyGrad: 'linear-gradient(180deg, #c7d2fe 0%, #e0e7ff 32%, #bae6fd 68%, #f0f9ff 100%)',
-      hillBack: '#818cf8',
-      hillFront: '#6366f1',
-      hillSpot: '#c7d2fe',
+      paperCanvasBg: 'linear-gradient(180deg, #b8cef2 0%, #dbeafe 35%, #c7d9f7 70%, #e0ebff 100%)',
+      zonePatchA: '#9bb5e6',
+      zonePatchB: '#f8fafc',
+      hillBack: '#94a3e6',
+      hillFront: '#7283d4',
+      hillSpot: '#e0e7ff',
+      waterColor: '#7dd3fc',
       roadBorder: '#4f46e5',
-      roadFill: '#e0e7ff',
-      roadDots: '#ffffff',
-      decoLeft: '⭐',
+      roadFill: '#eef2ff',
+      roadShine: '#ffffff',
+      roadDoneBorder: '#0284c7',
+      roadDoneFill: '#7dd3fc',
+      decoLeft: '🎈',
       decoRight: '🌈',
       treeIcon: '☁️'
     },
     {
+      id: 'sakura',
       name: 'Kirschblüten-Tal',
-      sub: 'Rosa Gärten & Rote Brücken',
+      sub: 'Papier-Pagode & Rote Bogenbrücke',
       icon: '🌸',
       bannerGrad: 'from-pink-500 via-rose-500 to-fuchsia-600',
-      skyGrad: 'linear-gradient(180deg, #fbcfe8 0%, #fce7f3 30%, #dcfce7 68%, #bbf7d0 100%)',
-      hillBack: '#f472b6',
-      hillFront: '#ec4899',
-      hillSpot: '#fbcfe8',
+      paperCanvasBg: 'linear-gradient(180deg, #f3d5df 0%, #d4e4c7 35%, #f5dde6 70%, #cbe0bd 100%)',
+      zonePatchA: '#d97a99',
+      zonePatchB: '#b8d1a7',
+      hillBack: '#e387a6',
+      hillFront: '#c96285',
+      hillSpot: '#fce7f3',
+      waterColor: '#67b7cf',
       roadBorder: '#9d174d',
-      roadFill: '#fce7f3',
-      roadDots: '#db2777',
+      roadFill: '#fdf2f8',
+      roadShine: '#ffffff',
+      roadDoneBorder: '#be185d',
+      roadDoneFill: '#fbcfe8',
       decoLeft: '🌸',
       decoRight: '🏮',
       treeIcon: '🌸'
     },
     {
+      id: 'galaxy',
       name: 'Sternen-Festung',
-      sub: 'Galaxie-Pfad & Kristall-Türme',
+      sub: 'Astral-Karton & Kristall-Türme',
       icon: '🌌',
       bannerGrad: 'from-indigo-800 via-purple-800 to-fuchsia-800',
-      skyGrad: 'linear-gradient(180deg, #312e81 0%, #4338ca 32%, #6d28d9 68%, #4c1d95 100%)',
-      hillBack: '#5b21b6',
-      hillFront: '#4c1d95',
+      paperCanvasBg: 'linear-gradient(180deg, #3b3570 0%, #4b418c 35%, #5b3f91 70%, #3d336e 100%)',
+      zonePatchA: '#2a2452',
+      zonePatchB: '#6e52a8',
+      hillBack: '#5e439c',
+      hillFront: '#46307a',
       hillSpot: '#a78bfa',
-      roadBorder: '#fbbf24',
-      roadFill: '#fef08a',
-      roadDots: '#f59e0b',
+      waterColor: '#7c3aed',
+      roadBorder: '#d97706',
+      roadFill: '#fef3c7',
+      roadShine: '#ffffff',
+      roadDoneBorder: '#f59e0b',
+      roadDoneFill: '#fde047',
       decoLeft: '✨',
-      decoRight: '☄️',
+      decoRight: '🪐',
       treeIcon: '🔮'
     }
   ];
+
+  // Paper Mario Diorama Top Centerpiece Scene (unique rich papercraft scenery per world!)
+  function renderPaperTopDiorama(biome) {
+    const id = biome.id || 'meadow';
+
+    if (id === 'meadow') {
+      // Port Prisma inspired Paper Village + Watermill + Pipe + Meadow Hills!
+      return `
+        <svg viewBox="0 0 400 138" preserveAspectRatio="none" class="w-full h-36 block">
+          <!-- Torn Paper Zone Backing -->
+          <path d="M0,0 L400,0 L400,62 Q330,74 260,58 Q195,45 120,66 Q50,78 0,60 Z" fill="#9c4242" stroke="#fffdf7" stroke-width="2.5"/>
+          <!-- Back Cardboard Pines -->
+          <g class="paper-sticker">
+            <rect x="26" y="34" width="6" height="16" fill="#78350f"/>
+            <polygon points="14,36 29,12 44,36" fill="#15803d" stroke="#fff" stroke-width="2"/>
+            <polygon points="17,24 29,5 41,24" fill="#22c55e" stroke="#fff" stroke-width="1.5"/>
+
+            <rect x="362" y="32" width="6" height="16" fill="#78350f"/>
+            <polygon points="350,34 365,10 380,34" fill="#15803d" stroke="#fff" stroke-width="2"/>
+            <polygon points="353,22 365,4 377,22" fill="#22c55e" stroke="#fff" stroke-width="1.5"/>
+          </g>
+
+          <!-- Port Prisma Style Papercraft Village Centerpiece -->
+          <g class="paper-sticker">
+            <!-- Left Watermill House -->
+            <rect x="122" y="42" width="38" height="34" rx="2" fill="#2dd4bf" stroke="#fff" stroke-width="2"/>
+            <polygon points="118,43 141,26 164,43" fill="#b45309" stroke="#fff" stroke-width="2"/>
+            <circle cx="132" cy="64" r="10" fill="#92400e" stroke="#fde68a" stroke-width="2"/>
+            <!-- Main Red Brick Town Hall with Cream Bell Dome -->
+            <rect x="162" y="36" width="68" height="42" rx="2" fill="#b91c1c" stroke="#fff" stroke-width="2"/>
+            <rect x="182" y="20" width="28" height="22" fill="#fef3c7" stroke="#fff" stroke-width="2"/>
+            <path d="M180,22 Q196,3 212,22 Z" fill="#dc2626" stroke="#fff" stroke-width="2"/>
+            <rect x="191" y="54" width="10" height="24" rx="5" fill="#451a03"/>
+            <rect x="169" y="45" width="7" height="9" rx="1" fill="#fef08a"/>
+            <rect x="216" y="45" width="7" height="9" rx="1" fill="#fef08a"/>
+            <!-- Right Mustard Tower -->
+            <rect x="232" y="34" width="26" height="44" rx="2" fill="#eab308" stroke="#fff" stroke-width="2"/>
+            <polygon points="229,34 245,18 261,34" fill="#ea580c" stroke="#fff" stroke-width="2"/>
+            <rect x="241" y="44" width="8" height="11" rx="4" fill="#78350f"/>
+            <!-- Fluffy Paper Bushes in front of Town -->
+            <circle cx="132" cy="79" r="9" fill="#16a34a" stroke="#fff" stroke-width="1.5"/>
+            <circle cx="148" cy="80" r="10" fill="#22c55e" stroke="#fff" stroke-width="1.5"/>
+            <circle cx="244" cy="80" r="10" fill="#16a34a" stroke="#fff" stroke-width="1.5"/>
+            <circle cx="258" cy="81" r="8" fill="#22c55e" stroke="#fff" stroke-width="1.5"/>
+          </g>
+
+          <!-- Paper Cutout Clouds & Sun -->
+          <g class="animate-cloud">
+            <rect x="64" y="10" width="44" height="16" rx="8" fill="#ffffff" stroke="#e2e8f0" stroke-width="2"/>
+            <circle cx="77" cy="12" r="9" fill="#ffffff"/>
+            <circle cx="92" cy="10" r="10" fill="#ffffff"/>
+          </g>
+          <g class="animate-block">
+            <circle cx="326" cy="22" r="13" fill="#fde047" stroke="#ffffff" stroke-width="2.5"/>
+          </g>
+
+          <!-- Layered Domed Paper Hills Bottom Rim -->
+          <path d="M-10,138 Q65,78 135,138 Z" fill="${biome.hillBack}" stroke="#fff" stroke-width="2.5"/>
+          <path d="M270,138 Q340,76 410,138 Z" fill="${biome.hillBack}" stroke="#fff" stroke-width="2.5"/>
+          <rect x="0" y="128" width="400" height="10" fill="rgba(255,255,255,0.22)"/>
+        </svg>
+      `;
+    }
+
+    if (id === 'beach') {
+      // Yoshi Lagoon: Blue Cliff, Pipe on Wood Tile, Striped Beach Umbrella, Palm & Ocean Cove!
+      return `
+        <svg viewBox="0 0 400 138" preserveAspectRatio="none" class="w-full h-36 block">
+          <!-- Ocean Cove Backdrop -->
+          <rect x="0" y="0" width="400" height="84" fill="#38bdf8"/>
+          <path d="M0,78 Q70,62 150,80 Q240,95 320,76 Q370,64 400,76 L400,138 L0,138 Z" fill="#ebd6a7" stroke="#ffffff" stroke-width="3"/>
+          <!-- Left Paper Cliff + Wooden Tile + Green Warp Pipe (straight from Paper Mario!) -->
+          <g class="paper-sticker">
+            <polygon points="18,86 38,24 98,28 112,86" fill="#1e3a8a" stroke="#fff" stroke-width="2.5"/>
+            <polygon points="38,24 72,26 68,86 18,86" fill="#2563eb"/>
+            <!-- Wooden Plaque & Pipe -->
+            <rect x="74" y="64" width="38" height="22" rx="3" fill="#d97706" stroke="#fef3c7" stroke-width="2"/>
+            <rect x="81" y="44" width="24" height="24" fill="#16a34a" stroke="#fff" stroke-width="2"/>
+            <rect x="77" y="38" width="32" height="10" rx="2" fill="#22c55e" stroke="#fff" stroke-width="2"/>
+          </g>
+          <!-- Striped Beach Umbrella & Lounge Chair -->
+          <g class="paper-sticker">
+            <line x1="274" y1="62" x2="274" y2="96" stroke="#78350f" stroke-width="3"/>
+            <path d="M248,65 Q274,40 300,65 Z" fill="#2563eb" stroke="#fff" stroke-width="2"/>
+            <path d="M261,65 Q274,45 287,65 Z" fill="#e0f2fe"/>
+            <rect x="296" y="82" width="28" height="10" rx="2" fill="#bae6fd" stroke="#fff" stroke-width="2" transform="rotate(-12 310 87)"/>
+          </g>
+          <!-- Paper Palm Tree -->
+          <g class="paper-sticker">
+            <path d="M342,96 Q336,68 348,46" fill="none" stroke="#92400e" stroke-width="7" stroke-linecap="round"/>
+            <path d="M348,46 Q324,38 318,54 Q334,52 348,46 Z" fill="#16a34a" stroke="#fff" stroke-width="1.5"/>
+            <path d="M348,46 Q374,38 380,54 Q362,52 348,46 Z" fill="#22c55e" stroke="#fff" stroke-width="1.5"/>
+            <path d="M348,46 Q344,24 366,30 Q356,40 348,46 Z" fill="#4ade80" stroke="#fff" stroke-width="1.5"/>
+          </g>
+          <!-- Paper Sailboat -->
+          <g class="animate-cloud paper-sticker">
+            <polygon points="180,50 218,50 208,62 188,62" fill="#b45309" stroke="#fff" stroke-width="2"/>
+            <polygon points="198,20 198,48 218,46" fill="#fef08a" stroke="#fff" stroke-width="2"/>
+          </g>
+        </svg>
+      `;
+    }
+
+    if (id === 'desert') {
+      // Gold-Dünen: Corrugated Cardboard Mesa Steps + Steam Locomotive on Tracks (straight from screenshot!)
+      return `
+        <svg viewBox="0 0 400 138" preserveAspectRatio="none" class="w-full h-36 block">
+          <!-- Warm Kraft Sky -->
+          <rect x="0" y="0" width="400" height="70" fill="#f3c677"/>
+          <path d="M0,68 Q110,54 210,72 Q310,84 400,66 L400,138 L0,138 Z" fill="#dfb881" stroke="#fff" stroke-width="2.5"/>
+          <!-- Stepped Cardboard Canyon Mesas -->
+          <g class="paper-sticker">
+            <rect x="16" y="42" width="66" height="44" rx="2" fill="#b87642" stroke="#fef3c7" stroke-width="2"/>
+            <rect x="28" y="24" width="40" height="22" rx="2" fill="#d99a5b" stroke="#fef3c7" stroke-width="2"/>
+            <rect x="305" y="34" width="76" height="48" rx="2" fill="#a66832" stroke="#fef3c7" stroke-width="2"/>
+            <rect x="322" y="18" width="44" height="22" rx="2" fill="#c98849" stroke="#fef3c7" stroke-width="2"/>
+          </g>
+          <!-- Wooden Tracks + Cardboard Steam Train Locomotive -->
+          <g class="paper-sticker">
+            <line x1="120" y1="88" x2="290" y2="88" stroke="#78350f" stroke-width="3"/>
+            <line x1="120" y1="95" x2="290" y2="95" stroke="#78350f" stroke-width="3"/>
+            <rect x="158" y="60" width="42" height="24" rx="3" fill="#92400e" stroke="#fef3c7" stroke-width="2"/>
+            <rect x="196" y="50" width="24" height="34" rx="2" fill="#b45309" stroke="#fef3c7" stroke-width="2"/>
+            <rect x="164" y="44" width="10" height="16" fill="#451a03" stroke="#fef3c7" stroke-width="1.5"/>
+            <circle cx="170" cy="86" r="6" fill="#451a03" stroke="#fde68a" stroke-width="1.5"/>
+            <circle cx="188" cy="86" r="6" fill="#451a03" stroke="#fde68a" stroke-width="1.5"/>
+            <circle cx="208" cy="86" r="6" fill="#451a03" stroke="#fde68a" stroke-width="1.5"/>
+            <circle cx="164" cy="34" r="6" fill="#ffffff" opacity="0.85"/>
+            <circle cx="154" cy="24" r="8" fill="#ffffff" opacity="0.7"/>
+          </g>
+          <!-- Saguaro Paper Cactus -->
+          <g class="paper-sticker">
+            <rect x="94" y="56" width="10" height="32" rx="5" fill="#15803d" stroke="#fff" stroke-width="2"/>
+            <rect x="84" y="64" width="10" height="6" rx="3" fill="#15803d"/>
+            <rect x="104" y="60" width="10" height="6" rx="3" fill="#15803d"/>
+          </g>
+        </svg>
+      `;
+    }
+
+    // Forest, Clouds, Sakura, Galaxy craft dioramas (clean parameterized paper craft vignettes)
+    const accentRoof =
+      id === 'forest'
+        ? '#b45309'
+        : id === 'clouds'
+        ? '#6366f1'
+        : id === 'sakura'
+        ? '#e11d48'
+        : '#f59e0b';
+    const centerEmblem =
+      id === 'forest'
+        ? '🪵'
+        : id === 'clouds'
+        ? '🎈'
+        : id === 'sakura'
+        ? '⛩️'
+        : '🏰';
+
+    return `
+      <svg viewBox="0 0 400 138" preserveAspectRatio="none" class="w-full h-36 block">
+        <path d="M0,0 L400,0 L400,66 Q300,82 200,64 Q100,48 0,70 Z" fill="${biome.zonePatchA}" stroke="#ffffff" stroke-width="2.5"/>
+        <!-- Left & Right Papercraft Triangle Pines / Towers -->
+        <g class="paper-sticker">
+          <rect x="44" y="48" width="8" height="24" fill="#78350f"/>
+          <polygon points="24,52 48,14 72,52" fill="${biome.hillFront}" stroke="#fff" stroke-width="2.2"/>
+          <polygon points="28,36 48,6 68,36" fill="${biome.hillBack}" stroke="#fff" stroke-width="2"/>
+          <rect x="342" y="48" width="8" height="24" fill="#78350f"/>
+          <polygon points="322,52 346,14 370,52" fill="${biome.hillFront}" stroke="#fff" stroke-width="2.2"/>
+          <polygon points="326,36 346,6 366,36" fill="${biome.hillBack}" stroke="#fff" stroke-width="2"/>
+        </g>
+        <!-- Center Cardboard Landmark Plaque -->
+        <g class="paper-sticker">
+          <rect x="164" y="34" width="72" height="44" rx="6" fill="#fef9eb" stroke="#78350f" stroke-width="2.5"/>
+          <polygon points="154,36 200,10 246,36" fill="${accentRoof}" stroke="#ffffff" stroke-width="2.2"/>
+          <text x="200" y="64" text-anchor="middle" font-size="22">${centerEmblem}</text>
+        </g>
+        <!-- Animated Origami Clouds -->
+        <g class="animate-cloud">
+          <rect x="86" y="14" width="42" height="16" rx="8" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+        </g>
+        <g class="animate-cloud-rev">
+          <rect x="276" y="16" width="38" height="14" rx="7" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+        </g>
+        <!-- Torn Paper Grass/Cloud Hills -->
+        <path d="M-10,138 Q75,80 155,138 Z" fill="${biome.hillBack}" stroke="#fff" stroke-width="2.5"/>
+        <path d="M245,138 Q325,80 410,138 Z" fill="${biome.hillBack}" stroke="#fff" stroke-width="2.5"/>
+      </svg>
+    `;
+  }
+
+  // Side Papercraft Scenery SVG beside each path row so the vertical scroll feels like a dense Paper Mario diorama
+  function renderPaperSideProps(biome, rowIndex) {
+    const id = biome.id || 'meadow';
+    const alt = rowIndex % 2 === 0;
+
+    // Right/left cutout cardboard pine or palm or mesa rock
+    const leftTree =
+      id === 'desert'
+        ? `<svg viewBox="0 0 56 56" class="w-12 h-12 paper-sticker"><rect x="10" y="22" width="34" height="24" rx="2" fill="#c98849" stroke="#fef3c7" stroke-width="2"/><rect x="18" y="10" width="20" height="16" rx="2" fill="#dfb881" stroke="#fef3c7" stroke-width="2"/></svg>`
+        : id === 'beach'
+        ? `<svg viewBox="0 0 56 56" class="w-12 h-12 paper-sticker"><path d="M26,48 Q22,30 30,16" stroke="#92400e" stroke-width="5" fill="none" stroke-linecap="round"/><path d="M30,16 Q12,12 10,24 Z" fill="#16a34a" stroke="#fff" stroke-width="1.5"/><path d="M30,16 Q48,12 48,24 Z" fill="#22c55e" stroke="#fff" stroke-width="1.5"/></svg>`
+        : `<svg viewBox="0 0 56 56" class="w-12 h-12 paper-sticker"><rect x="24" y="38" width="8" height="12" fill="#78350f"/><polygon points="10,40 28,14 46,40" fill="${biome.hillFront}" stroke="#fff" stroke-width="2"/><polygon points="14,27 28,5 42,27" fill="${biome.hillBack}" stroke="#fff" stroke-width="2"/></svg>`;
+
+    const rightProp =
+      alt
+        ? `<svg viewBox="0 0 60 56" class="w-13 h-12 paper-sticker"><rect x="12" y="26" width="34" height="22" rx="2" fill="#fef3c7" stroke="#78350f" stroke-width="2"/><polygon points="8,27 29,11 50,27" fill="${biome.zonePatchA}" stroke="#fff" stroke-width="2"/><rect x="25" y="35" width="8" height="13" fill="#78350f"/><circle cx="48" cy="44" r="7" fill="${biome.hillFront}" stroke="#fff" stroke-width="1.5"/></svg>`
+        : `<svg viewBox="0 0 56 56" class="w-11 h-11 paper-sticker"><line x1="10" y1="34" x2="46" y2="34" stroke="#78350f" stroke-width="4"/><line x1="10" y1="43" x2="46" y2="43" stroke="#78350f" stroke-width="4"/><rect x="14" y="28" width="6" height="22" fill="#b45309" stroke="#fef3c7" stroke-width="1.5"/><rect x="36" y="28" width="6" height="22" fill="#b45309" stroke="#fef3c7" stroke-width="1.5"/><circle cx="28" cy="42" r="6" fill="#22c55e" stroke="#fff" stroke-width="1.5"/></svg>`;
+
+    return `
+      <div class="absolute left-2 top-3 pointer-events-none opacity-95">${leftTree}</div>
+      <div class="absolute right-2 top-5 pointer-events-none opacity-95">${rightProp}</div>
+    `;
+  }
 
   // 4 Bonus World Themes (only switches when a full Großprojekt is completed!)
   const BONUS_WORLD_THEMES = [
@@ -685,10 +956,11 @@
 
   function getCatalogItem(itemId) {
     const pu = (window.QUESTDAY_DATA.powerUps || []).find((p) => p.id === itemId);
-    if (pu) return pu;
+    if (pu) return { ...pu, cost: pu.cost ?? pu.price ?? 50 };
     const rw = (state.rewards || []).find((r) => r.id === itemId);
-    if (rw) return rw;
-    return (window.QUESTDAY_DATA.defaultRewards || []).find((r) => r.id === itemId) || null;
+    if (rw) return { ...rw, cost: rw.cost ?? rw.price ?? 80 };
+    const def = (window.QUESTDAY_DATA.defaultRewards || []).find((r) => r.id === itemId);
+    return def ? { ...def, cost: def.cost ?? def.price ?? 80 } : null;
   }
 
   // Deterministic Toad-Basar for a given date: 3 random items (max 2 each) + random position on the path
@@ -713,13 +985,18 @@
       picked.push(pool.splice(idx, 1)[0]);
     }
 
-    // Place Toad-Basar after a random early/mid task (index 0 .. max(0, taskCount-2)) so user thinks "1 more task to reach the shop!"
     const maxPos = Math.max(0, taskCount - 1);
     const afterTaskIndex = maxPos <= 1 ? 0 : Math.floor(rng() * Math.min(2, maxPos));
+    const purchases =
+      state.shopState && state.shopState.dateStr === dateStr
+        ? state.shopState.purchases || {}
+        : {};
 
     return {
       dateStr,
-      items: picked,
+      items: picked.map((it) => ({ ...it, cost: it.cost ?? it.price ?? 80 })),
+      offers: picked.map((it) => it.id),
+      purchased: purchases,
       maxPerItem: window.QUESTDAY_DATA.shopConfig?.maxPerItem || 2,
       afterTaskIndex
     };
@@ -942,15 +1219,15 @@
 
     return `
       <div class="space-y-3">
-        <!-- Bonus World Era Banner -->
-        <div class="rounded-2xl bg-gradient-to-r ${theme.bannerGrad} text-white p-3.5 shadow-md border-2 border-purple-300/40">
-          <div class="flex items-center justify-between gap-2">
+        <!-- Paper Mario Bonus World Era Plaque -->
+        <div class="paper-plaque rounded-2xl p-3.5">
+          <div class="flex items-center justify-between gap-2 relative z-10 pl-1">
             <div>
-              <div class="text-xs font-extrabold uppercase tracking-wider text-purple-200 flex items-center gap-1">
+              <div class="text-xs font-extrabold uppercase tracking-wider text-purple-800 flex items-center gap-1">
                 <span>${theme.icon} Bonuswelt ${(state.bonusWorldIndex || 0) + 1}: ${theme.name}</span>
               </div>
-              <h2 class="text-base font-extrabold mt-0.5">${theme.sub}</h2>
-              <p class="text-xs text-purple-100 mt-0.5">
+              <h2 class="text-base font-black text-stone-900 mt-0.5">${theme.sub}</h2>
+              <p class="text-xs text-stone-600 font-bold mt-0.5">
                 Durchgängige Projekt-Welt • Wechselt erst bei Abschluss eines Großprojekts!
               </p>
             </div>
@@ -960,31 +1237,32 @@
           </div>
         </div>
 
-        <!-- Continuous Bonus World Path Canvas -->
-        <div class="rounded-[28px] border-[3px] border-purple-400/50 p-4 relative overflow-hidden shadow-xl min-h-[460px] text-white" style="background: ${theme.skyGrad};">
-          <div class="absolute top-4 left-4 text-xl opacity-70 pointer-events-none">✨</div>
-          <div class="absolute top-10 right-6 text-2xl opacity-80 pointer-events-none">🪐</div>
-          <div class="absolute bottom-24 left-5 text-xl opacity-70 pointer-events-none">☄️</div>
-          <div class="absolute bottom-12 right-5 text-xl opacity-70 pointer-events-none">🌟</div>
+        <!-- Continuous Paper Craft Bonus World Path Canvas -->
+        <div class="paper-map-canvas p-4 min-h-[460px] text-white" style="background: ${theme.skyGrad};">
+          <div class="paper-grain-overlay"></div>
+          <div class="absolute top-4 left-4 text-xl opacity-80 pointer-events-none paper-sticker">✨</div>
+          <div class="absolute top-10 right-6 text-2xl opacity-85 pointer-events-none paper-sticker">🪐</div>
+          <div class="absolute bottom-24 left-5 text-xl opacity-80 pointer-events-none paper-sticker">☄️</div>
+          <div class="absolute bottom-12 right-5 text-xl opacity-80 pointer-events-none paper-sticker">🌟</div>
 
           <div class="relative z-10 flex flex-col items-center space-y-4 py-2">
             <!-- Entry Portal from Normal Overworld -->
-            <button onclick="window.QuestApp.setWorldView('day')" class="px-3.5 py-1.5 rounded-full bg-purple-900/90 border-2 border-cyan-300 text-cyan-100 text-xs font-extrabold shadow-md flex items-center gap-1.5 hover:scale-105 transition-transform">
+            <button onclick="window.QuestApp.setWorldView('day')" class="px-3.5 py-1.5 rounded-full bg-purple-900/95 border-2 border-white text-cyan-100 text-xs font-extrabold shadow-md flex items-center gap-1.5 hover:scale-105 transition-transform paper-sticker">
               <span>🌀 Eingangs-Portal (Aus ${info.shortDay}s-Overworld)</span>
             </button>
 
             <!-- 1. Conquered History Trail (All past sessions & Milestone Monuments in this Bonus World!) -->
             ${
               currentEraLogs.length === 0
-                ? `<div class="text-xs text-purple-200 bg-white/10 px-3 py-2 rounded-xl border border-white/15">Noch keine abgeschlossenen Etappen in dieser Bonuswelt-Ära.</div>`
+                ? `<div class="text-xs text-purple-100 bg-black/25 px-3.5 py-2.5 rounded-xl border-2 border-white/30 font-bold">Noch keine abgeschlossenen Etappen in dieser Bonuswelt-Ära.</div>`
                 : currentEraLogs
                     .map((entry, idx) => {
                       const shift = xOffsets[idx % xOffsets.length];
                       if (entry.type === 'milestone_complete') {
                         return `
                           <div class="flex flex-col items-center" style="transform: translateX(${shift}px)">
-                            <div class="w-1.5 h-5 bg-amber-400 rounded-full -mt-3 mb-1"></div>
-                            <div class="node-monument px-4 py-2.5 rounded-2xl text-center max-w-[250px]">
+                            <div class="w-2 h-5 bg-white/80 rounded-full -mt-3 mb-1"></div>
+                            <div class="node-monument px-4 py-2.5 rounded-2xl text-center max-w-[250px] border-2 border-white">
                               <div class="text-xl leading-none">🏆🚩</div>
                               <div class="text-xs font-extrabold uppercase tracking-wide mt-1">
                                 Meilenstein / Projekt vollendet!
@@ -996,12 +1274,12 @@
                       }
                       return `
                         <div class="flex flex-col items-center" style="transform: translateX(${shift}px)">
-                          <div class="w-1.5 h-4 bg-emerald-400/80 rounded-full -mt-3 mb-1"></div>
-                          <div class="flex items-center gap-2 bg-emerald-900/80 border-2 border-emerald-400 px-3 py-1.5 rounded-2xl shadow-sm max-w-[245px]">
-                            <span class="w-7 h-7 rounded-xl bg-emerald-500 text-white font-extrabold text-xs flex items-center justify-center flex-shrink-0">✓</span>
+                          <div class="w-2 h-4 bg-white/70 rounded-full -mt-3 mb-1"></div>
+                          <div class="paper-signpost flex items-center gap-2 px-3 py-1.5 rounded-xl max-w-[245px]">
+                            <span class="w-7 h-7 rounded-lg bg-emerald-500 text-white font-extrabold text-xs flex items-center justify-center flex-shrink-0 border border-white">✓</span>
                             <div class="text-left">
-                              <div class="text-xs font-extrabold text-emerald-100">${escapeHtml(entry.label)}</div>
-                              <div class="text-xs text-emerald-300/90">${escapeHtml(entry.projectTitle)}</div>
+                              <div class="text-xs font-black text-stone-900">${escapeHtml(entry.label)}</div>
+                              <div class="text-[11px] font-bold text-stone-600">${escapeHtml(entry.projectTitle)}</div>
                             </div>
                           </div>
                         </div>
@@ -1011,15 +1289,15 @@
             }
 
             <!-- 2. Current Active Sessions in the Bonus World -->
-            <div class="w-full pt-2 border-t border-white/20 flex flex-col items-center space-y-4">
-              <div class="animate-avatar px-3 py-1 rounded-full bg-amber-400 text-amber-950 font-extrabold text-xs border-2 border-white shadow-md">
+            <div class="w-full pt-2 border-t-2 border-dashed border-white/30 flex flex-col items-center space-y-4">
+              <div class="animate-avatar px-3 py-1 rounded-full bg-amber-300 text-stone-900 font-black text-xs border-2 border-white shadow-md">
                 🏃 AKTUELLE BONUSWELT-SESSIONS (${todayOpenSessions.length > 0 ? 'Heute' : 'Diese Woche'})
               </div>
 
               ${
                 activeSessions.length === 0
                   ? `
-                <div class="bg-white/15 backdrop-blur-xs border border-white/25 rounded-2xl p-4 text-center max-w-xs">
+                <div class="bg-black/25 backdrop-blur-xs border-2 border-white/30 rounded-2xl p-4 text-center max-w-xs">
                   <div class="text-2xl mb-1">🎉</div>
                   <div class="text-xs font-extrabold">Alle eingeplanten Projekt-Sessions für diese Woche sind geschafft!</div>
                 </div>
@@ -1029,16 +1307,18 @@
                         const shift = xOffsets[(currentEraLogs.length + sIdx) % xOffsets.length];
                         return `
                           <div class="flex flex-col items-center" style="transform: translateX(${shift}px)">
-                            <button onclick="window.QuestApp.openNodeModal('${sess.id}', ${sess.dayIndex != null ? sess.dayIndex : state.selectedDayIndex})" class="map-node node-portal w-20 h-20 rounded-3xl flex flex-col items-center justify-center">
-                              <span class="text-2xl">🚀</span>
-                              <span class="text-xs font-extrabold mt-0.5">${sess.durationMinutes}m</span>
+                            <button onclick="window.QuestApp.openNodeModal('${sess.id}', ${sess.dayIndex != null ? sess.dayIndex : state.selectedDayIndex})" class="paper-octagon-wrap cursor-pointer">
+                              <div class="paper-octagon-inner w-20 h-20 text-white" style="background: linear-gradient(135deg, #38bdf8 0%, #8b5cf6 55%, #ec4899 100%);">
+                                <span class="text-2xl">🚀</span>
+                                <span class="text-[11px] font-black mt-0.5">${sess.durationMinutes}m</span>
+                              </div>
                             </button>
-                            <div onclick="window.QuestApp.openNodeModal('${sess.id}', ${sess.dayIndex != null ? sess.dayIndex : state.selectedDayIndex})" class="mt-1.5 cursor-pointer bg-white text-slate-900 px-3 py-2 rounded-2xl border-2 border-purple-300 shadow-md max-w-[245px] text-center">
-                              <div class="text-xs font-extrabold text-purple-700">
+                            <div onclick="window.QuestApp.openNodeModal('${sess.id}', ${sess.dayIndex != null ? sess.dayIndex : state.selectedDayIndex})" class="paper-signpost mt-1.5 cursor-pointer px-3 py-2 rounded-xl max-w-[245px] text-center">
+                              <div class="text-xs font-extrabold text-purple-800">
                                 ${sess.dayLabel ? sess.dayLabel + ' • ' : ''}${sess.startTime}–${sess.endTime} Uhr
                               </div>
-                              <div class="text-xs font-extrabold text-slate-800 mt-0.5">${escapeHtml(sess.title)}</div>
-                              <div class="text-xs text-slate-500">${escapeHtml(sess.projectTitle || '')}</div>
+                              <div class="text-xs font-black text-stone-900 mt-0.5">${escapeHtml(sess.title)}</div>
+                              <div class="text-xs text-stone-600 font-bold">${escapeHtml(sess.projectTitle || '')}</div>
                             </div>
                           </div>
                         `;
@@ -1049,7 +1329,7 @@
 
             <!-- Exit Portal back to Normal Day Overworld -->
             <div class="pt-3 flex flex-col items-center">
-              <div class="w-1.5 h-5 bg-cyan-300/60 rounded-full mb-1"></div>
+              <div class="w-2 h-5 bg-cyan-300/70 rounded-full mb-1"></div>
               <button onclick="window.QuestApp.setWorldView('day')" class="btn-3d btn-3d-sky px-4 py-2.5 rounded-2xl text-xs font-extrabold flex items-center gap-2 shadow-lg">
                 <span>🌀 Durch das Portal zurück in die Tages-Overworld</span>
               </button>
@@ -1112,36 +1392,36 @@
       <div class="space-y-3 pb-6">
         ${worldSwitcherBar}
 
-        <!-- World Biome Banner Header -->
-        <div class="rounded-2xl bg-gradient-to-r ${biome.bannerGrad} text-white p-3.5 shadow-md border-2 border-white/30 relative overflow-hidden">
-          <div class="flex items-center justify-between relative z-10">
+        <!-- Paper Mario Port-Prisma Inspired Parchment Biome Plaque -->
+        <div class="paper-plaque rounded-2xl p-3.5 relative">
+          <div class="flex items-center justify-between gap-2 relative z-10 pl-1">
             <div>
-              <div class="text-xs font-extrabold uppercase tracking-wider text-white/90 flex items-center gap-1">
+              <div class="text-xs font-extrabold uppercase tracking-wider text-amber-900 flex items-center gap-1">
                 <span>${biome.icon} ${info.worldName}: ${biome.name}</span>
                 <span>• ${info.dayMonth}</span>
               </div>
-              <h2 class="text-base font-extrabold mt-0.5">${info.fullDay}</h2>
-              <div class="text-xs text-white/85 font-medium">${biome.sub}</div>
+              <h2 class="text-base font-black text-stone-900 mt-0.5">${info.fullDay}</h2>
+              <div class="text-xs text-stone-600 font-bold">${biome.sub}</div>
             </div>
-            <div class="text-right bg-black/20 backdrop-blur-xs px-2.5 py-1.5 rounded-xl border border-white/20">
-              <div class="text-xs font-semibold text-white/90">Pensum (${currentSchedule.ambition.name})</div>
-              <div class="text-xs font-extrabold">${day.scheduledTaskMinutes} / ${day.maxTaskMinutes} Min (${loadPct}%)</div>
+            <div class="text-right bg-white/85 px-2.5 py-1.5 rounded-xl border-2 border-amber-800/30 shadow-xs flex-shrink-0">
+              <div class="text-[11px] font-bold text-stone-600">Pensum (${currentSchedule.ambition.name})</div>
+              <div class="text-xs font-black text-stone-900">${day.scheduledTaskMinutes} / ${day.maxTaskMinutes} Min (${loadPct}%)</div>
             </div>
           </div>
 
-          <div class="w-full h-2.5 bg-black/25 rounded-full overflow-hidden mt-2.5 p-0.5">
-            <div class="h-full bg-gradient-to-r from-fde047 to-amber-400 bg-amber-300 rounded-full transition-all duration-300" style="width: ${loadPct}%"></div>
+          <div class="w-full h-3 bg-stone-300/80 rounded-full overflow-hidden mt-2.5 p-0.5 border border-stone-400">
+            <div class="h-full bg-gradient-to-r from-emerald-500 via-amber-400 to-rose-500 rounded-full transition-all duration-300" style="width: ${loadPct}%"></div>
           </div>
         </div>
 
-        <!-- Daily Challenge Chest Card (Side Quest on Today's Map) -->
+        <!-- Daily Challenge Chest Card (Taped Craft Scroll on Today's Map) -->
         ${
           state.selectedDayIndex === 0
             ? `
-          <div class="rounded-2xl p-3.5 border-2 transition-all ${
+          <div class="paper-tape rounded-2xl p-3.5 border-2 transition-all ${
             chState.completed
-              ? 'bg-purple-50 border-purple-200 text-purple-900'
-              : 'bg-gradient-to-br from-purple-50 via-fuchsia-50 to-amber-50 border-purple-300 shadow-sm'
+              ? 'bg-purple-50 border-purple-300 text-purple-900'
+              : 'bg-gradient-to-br from-amber-50 via-purple-50 to-rose-50 border-amber-800/35 shadow-sm'
           }">
             <div class="flex items-start justify-between gap-2">
               <div class="flex items-start gap-2.5">
@@ -1193,63 +1473,23 @@
             : ''
         }
 
-        <!-- ILLUSTRATED SUPER MARIO OVERWORLD MAP CANVAS -->
-        <div class="rounded-[28px] border-[3px] border-emerald-700/40 relative overflow-hidden shadow-lg min-h-[460px]" style="background: ${biome.skyGrad};">
+        <!-- PAPER MARIO CRAFT DIORAMA OVERWORLD CANVAS (Vertical Top-to-Bottom Scroll) -->
+        <div class="paper-map-canvas min-h-[500px]" style="background: ${biome.paperCanvasBg};">
+          <div class="paper-grain-overlay"></div>
 
-          <!-- TOP HORIZON: Sun, Animated Mario Clouds, Floating [?] Blocks & Layered Mario Hills -->
-          <div class="relative w-full h-32 overflow-hidden pointer-events-none">
-            <!-- Glowing Sun / Star -->
-            <div class="absolute top-3 right-6 w-11 h-11 rounded-full bg-yellow-300 border-4 border-yellow-100 shadow-lg flex items-center justify-center text-sm">
-              ☀️
-            </div>
-
-            <!-- Animated Mario Clouds with Eyes -->
-            <div class="animate-cloud absolute top-3 left-4 bg-white/95 px-3 py-1 rounded-full shadow-xs border border-sky-100 flex items-center gap-1 text-xs font-bold text-slate-600">
-              <span>☁️</span><span class="text-xs">• •</span>
-            </div>
-            <div class="animate-cloud-rev absolute top-9 left-36 bg-white/90 px-2.5 py-0.5 rounded-full shadow-xs border border-sky-100 text-xs">
-              ☁️
-            </div>
-
-            <!-- Floating Super Mario [?] Blocks -->
-            <div class="animate-block absolute top-5 right-24 flex gap-1">
-              <div class="w-7 h-7 rounded-md bg-amber-400 border-2 border-amber-800 shadow-sm flex items-center justify-center font-extrabold text-xs text-amber-950">?</div>
-              <div class="w-7 h-7 rounded-md bg-amber-600 border-2 border-amber-900 shadow-sm flex items-center justify-center font-extrabold text-xs text-amber-100">🧱</div>
-              <div class="w-7 h-7 rounded-md bg-amber-400 border-2 border-amber-800 shadow-sm flex items-center justify-center font-extrabold text-xs text-amber-950">?</div>
-            </div>
-
-            <!-- SVG Mario-Style Domed Hills with Spots along the Horizon -->
-            <svg viewBox="0 0 400 95" preserveAspectRatio="none" class="absolute bottom-0 left-0 w-full h-20">
-              <!-- Back Hills -->
-              <path d="M -20 95 Q 45 10, 115 95 Z" fill="${biome.hillBack}" opacity="0.85"/>
-              <path d="M 210 95 Q 295 5, 380 95 Z" fill="${biome.hillBack}" opacity="0.85"/>
-              <!-- Front Main Mario Hill -->
-              <path d="M 65 95 Q 160 15, 255 95 Z" fill="${biome.hillFront}"/>
-              <!-- Classic Mario Oval Spots on Hills -->
-              <ellipse cx="145" cy="65" rx="6" ry="12" fill="${biome.hillSpot}" opacity="0.7"/>
-              <ellipse cx="172" cy="58" rx="6" ry="14" fill="${biome.hillSpot}" opacity="0.7"/>
-              <ellipse cx="290" cy="62" rx="7" ry="13" fill="${biome.hillSpot}" opacity="0.6"/>
-              <!-- Horizon Grass Trim -->
-              <rect x="0" y="87" width="400" height="8" fill="rgba(16, 185, 129, 0.35)"/>
-            </svg>
+          <!-- TOP HORIZON: Detailed Paper Cutout Landmark Scene for This World -->
+          <div class="relative z-10 pointer-events-none">
+            ${renderPaperTopDiorama(biome)}
           </div>
-
-          <!-- Decorative Biome Props on Left & Right Edges -->
-          <div class="absolute top-36 left-3 text-2xl pointer-events-none drop-shadow-xs">${biome.treeIcon}</div>
-          <div class="absolute top-44 right-3 text-xl pointer-events-none drop-shadow-xs">${biome.decoRight}</div>
-          <div class="absolute top-72 left-4 text-xl pointer-events-none drop-shadow-xs">${biome.decoLeft}</div>
-          <div class="absolute bottom-48 right-3 text-2xl pointer-events-none drop-shadow-xs">${biome.treeIcon}</div>
-          <div class="absolute bottom-28 left-3 text-2xl pointer-events-none drop-shadow-xs">${biome.treeIcon}</div>
-          <div class="absolute bottom-14 right-5 text-xl pointer-events-none drop-shadow-xs">${biome.decoLeft}</div>
 
           ${
             day.isShielded
               ? `
-            <div class="mx-4 my-6 bg-white/95 border-3 border-sky-300 rounded-3xl p-5 text-center shadow-lg relative z-20">
+            <div class="mx-4 my-8 paper-plaque paper-tape rounded-3xl p-5 text-center relative z-20">
               <div class="text-4xl mb-2">🛡️</div>
-              <h3 class="text-base font-extrabold text-slate-800">Notfall-Schild schützt diese Welt!</h3>
-              <p class="text-xs text-slate-600 mt-1 leading-relaxed">
-                Alle offenen Aufgaben wurden schuldfrei auf die restlichen Welten der Woche verteilt. Dein Streak (🔥 ${state.streak}) bleibt erhalten!
+              <h3 class="text-base font-extrabold text-stone-800">Notfall-Schild schützt diese Welt!</h3>
+              <p class="text-xs text-stone-600 mt-1 leading-relaxed">
+                Alle offenen Aufgaben wurden schuldfrei auf die restlichen Welten der Woche verteilt.
               </p>
               <button onclick="window.QuestApp.toggleShield('${day.dateStr}')" class="mt-3 btn-3d btn-3d-sky px-3.5 py-1.5 rounded-xl text-xs font-extrabold">
                 Schild wieder aufheben
@@ -1258,23 +1498,30 @@
           `
               : displayNodes.length === 0
               ? `
-            <div class="mx-4 my-8 bg-white/95 border-3 border-emerald-200 rounded-3xl p-5 text-center relative z-20 shadow-md">
-              <div class="text-3xl mb-2">🌈</div>
-              <h3 class="text-sm font-extrabold text-slate-800">Freie Weltkarte!</h3>
-              <p class="text-xs text-slate-600 mt-1">
-                Für diese Welt sind noch keine Level oder Termine eingeplant.
-              </p>
-              <button onclick="window.QuestApp.setTab('add')" class="mt-3 btn-3d btn-3d-emerald px-3.5 py-1.5 rounded-xl text-xs font-extrabold">
-                ➕ Neues Level eintragen
-              </button>
+            <div class="relative z-10 px-4 py-6 flex flex-col items-center space-y-5">
+              ${renderPaperSideProps(biome, 0)}
+              <div class="paper-plaque paper-tape rounded-2xl p-5 text-center max-w-xs relative z-20 mt-6">
+                <div class="text-3xl mb-1.5">${biome.icon}</div>
+                <h3 class="text-sm font-black text-stone-900">Deine ${biome.name}-Welt ist bereit!</h3>
+                <p class="text-xs text-stone-600 mt-1 leading-relaxed">
+                  Noch keine Aufgaben oder Termine für diesen Tag. Trage dein erstes Level ein – die Papierwelt baut deinen Weg automatisch!
+                </p>
+                <button onclick="window.QuestApp.setTab('add')" class="mt-3 btn-3d btn-3d-emerald px-4 py-2 rounded-xl text-xs font-extrabold">
+                  ➕ Erste Aufgabe / Termin eintragen
+                </button>
+              </div>
+              <div class="relative w-full h-24 pointer-events-none">
+                ${renderPaperSideProps(biome, 1)}
+              </div>
             </div>
           `
               : `
-            <div class="relative z-10 flex flex-col items-center px-3 pb-6 -mt-3">
-              <!-- Start Warp Pipe at top of the daily trail -->
+            <div class="relative z-10 flex flex-col items-center px-3 pb-7 -mt-2">
+              <!-- Folded Paper Ribbon Start Signpost -->
               <div class="flex flex-col items-center mb-1">
-                <div class="px-3 py-0.5 rounded-full bg-emerald-800/80 text-emerald-100 text-xs font-extrabold border border-emerald-400/40 shadow-xs">
-                  🌅 Tag-Start (${currentSchedule.ambition.workStartHour}:00 Uhr)
+                <div class="paper-signpost px-3.5 py-1 rounded-xl text-stone-900 text-xs font-extrabold flex items-center gap-1.5">
+                  <span>🌅 Tag-Start</span>
+                  <span class="px-1.5 py-0.2 rounded bg-amber-200 text-amber-950">${currentSchedule.ambition.workStartHour}:00 Uhr</span>
                 </div>
               </div>
 
@@ -1286,57 +1533,57 @@
                     window.QUESTDAY_DATA.categories[node.category] ||
                     window.QUESTDAY_DATA.categories.work;
 
-                  let nodeStyleClass = 'node-upcoming';
-                  let sizeClass = 'w-16 h-16 rounded-2xl';
+                  let octagonInnerBg = 'linear-gradient(180deg, #eff6ff 0%, #bfdbfe 100%)';
+                  let octagonText = '#1e3a8a';
                   let badgeLabel = node.levelCode ? `LVL ${node.levelCode}` : '';
-                  let pedestalColor = '#15803d';
-                  let pedestalTop = '#4ade80';
+                  let showYellowFlag = Boolean(node.completed && node.type !== 'shop');
+                  let sizeClass = 'w-16 h-16';
 
                   if (node.type === 'shop') {
-                    nodeStyleClass = node.unlocked ? 'node-shop' : 'node-shop-locked';
-                    sizeClass = 'w-20 h-18 rounded-3xl py-1';
-                    badgeLabel = node.unlocked ? '🍄 TOAD-BASAR OFFEN' : '🔒 TOAD-BASAR';
-                    pedestalColor = node.unlocked ? '#b45309' : '#475569';
-                    pedestalTop = node.unlocked ? '#fde047' : '#cbd5e1';
+                    octagonInnerBg = node.unlocked
+                      ? 'linear-gradient(180deg, #fde047 0%, #ef4444 100%)'
+                      : 'linear-gradient(180deg, #e2e8f0 0%, #94a3b8 100%)';
+                    octagonText = node.unlocked ? '#ffffff' : '#334155';
+                    sizeClass = 'w-20 h-20';
+                    badgeLabel = node.unlocked ? '🍄 TOAD-BASAR' : '🔒 BASAR';
                   } else if (node.type === 'portal') {
-                    nodeStyleClass = node.completed ? 'node-completed' : 'node-portal';
-                    sizeClass = 'w-20 h-20 rounded-full';
-                    badgeLabel = `🌀 BONUSWELT (${node.sessionsCount} Sess.)`;
-                    pedestalColor = '#4c1d95';
-                    pedestalTop = '#c084fc';
+                    octagonInnerBg = node.completed
+                      ? 'linear-gradient(180deg, #34d399 0%, #059669 100%)'
+                      : 'linear-gradient(135deg, #38bdf8 0%, #8b5cf6 55%, #ec4899 100%)';
+                    octagonText = '#ffffff';
+                    sizeClass = 'w-20 h-20';
+                    badgeLabel = `🌀 BONUSWELT (${node.sessionsCount}×)`;
                   } else if (node.type === 'event') {
-                    nodeStyleClass = 'node-event';
-                    sizeClass = 'w-16 h-16 rounded-2xl';
+                    octagonInnerBg = 'linear-gradient(180deg, #4ade80 0%, #15803d 100%)';
+                    octagonText = '#ffffff';
                     badgeLabel = 'WARP-TERMIN';
-                    pedestalColor = '#0369a1';
-                    pedestalTop = '#7dd3fc';
                   } else if (node.type === 'campfire') {
-                    nodeStyleClass = node.completed ? 'node-completed' : 'node-campfire';
-                    sizeClass = 'w-16 h-16 rounded-full';
+                    octagonInnerBg = node.completed
+                      ? 'linear-gradient(180deg, #34d399 0%, #059669 100%)'
+                      : 'linear-gradient(180deg, #5eead4 0%, #0d9488 100%)';
+                    octagonText = '#ffffff';
                     badgeLabel = '🏕️ RASTPLATZ';
-                    pedestalColor = '#0f766e';
-                    pedestalTop = '#5eead4';
                   } else if (node.type === 'hard') {
-                    nodeStyleClass = node.completed ? 'node-completed' : 'node-hard';
-                    sizeClass = 'w-20 h-20 rounded-3xl';
+                    octagonInnerBg = node.completed
+                      ? 'linear-gradient(180deg, #34d399 0%, #059669 100%)'
+                      : 'linear-gradient(180deg, #f87171 0%, #b91c1c 100%)';
+                    octagonText = '#ffffff';
+                    sizeClass = 'w-20 h-20';
                     badgeLabel = node.completed ? 'GEMEISTERT!' : `⚔️ FOKUS-FESTUNG ${node.levelCode}`;
-                    pedestalColor = '#7f1d1d';
-                    pedestalTop = '#fca5a5';
                   } else if (node.type === 'boss') {
-                    nodeStyleClass = node.completed ? 'node-boss-completed' : 'node-boss';
-                    sizeClass = 'w-24 h-22 rounded-3xl py-2';
+                    octagonInnerBg = node.completed
+                      ? 'linear-gradient(180deg, #fde047 0%, #d97706 100%)'
+                      : 'linear-gradient(180deg, #fb7185 0%, #9f1239 100%)';
+                    octagonText = '#ffffff';
+                    sizeClass = 'w-22 h-22';
                     badgeLabel = node.completed ? '👑 BESIEGT!' : `🏰 TAGES-BOSS ${node.levelCode}`;
-                    pedestalColor = '#4c0519';
-                    pedestalTop = '#fde047';
                   } else {
                     if (node.completed) {
-                      nodeStyleClass = 'node-completed';
-                      pedestalColor = '#065f46';
-                      pedestalTop = '#6ee7b7';
+                      octagonInnerBg = 'linear-gradient(180deg, #34d399 0%, #059669 100%)';
+                      octagonText = '#ffffff';
                     } else if (node.isActiveNext) {
-                      nodeStyleClass = 'node-active';
-                      pedestalColor = '#b45309';
-                      pedestalTop = '#fde047';
+                      octagonInnerBg = 'linear-gradient(180deg, #fef08a 0%, #f59e0b 100%)';
+                      octagonText = '#451a03';
                     }
                   }
 
@@ -1347,7 +1594,7 @@
 
                   const svgStartX = 150 + prevX;
                   const svgEndX = 150 + currX;
-                  const svgMidY = 26;
+                  const svgMidY = 30;
                   const showRiverBridge = i === Math.max(1, Math.floor(displayNodes.length / 2));
 
                   const clickAction =
@@ -1358,42 +1605,49 @@
                       : `window.QuestApp.openNodeModal('${node.id}')`;
 
                   return `
-                    <!-- Winding Cobblestone Road Segment (+ River Bridge in Midday!) -->
-                    <div class="w-full flex justify-center pointer-events-none -my-1 relative">
-                      <svg width="300" height="${showRiverBridge ? '68' : '52'}" viewBox="0 0 300 ${showRiverBridge ? '68' : '52'}" class="overflow-visible">
+                    <!-- Folded Paper Ribbon Track Segment + Flanked Diorama Scenery -->
+                    <div class="w-full flex justify-center -my-1 relative">
+                      ${renderPaperSideProps(biome, i)}
+                      <svg width="300" height="${showRiverBridge ? '72' : '58'}" viewBox="0 0 300 ${showRiverBridge ? '72' : '58'}" class="overflow-visible pointer-events-none relative z-10">
                         ${
                           showRiverBridge
                             ? `
-                          <path d="M -40 34 Q 75 20, 150 34 T 340 34" fill="none" stroke="#0284c7" stroke-width="22" opacity="0.75"/>
-                          <path d="M -40 34 Q 75 20, 150 34 T 340 34" fill="none" stroke="#bae6fd" stroke-width="14" stroke-dasharray="12 10" opacity="0.85"/>
+                          <path d="M -50 36 Q 75 24, 150 36 T 350 36" fill="none" stroke="#ffffff" stroke-width="26" opacity="0.85"/>
+                          <path d="M -50 36 Q 75 24, 150 36 T 350 36" fill="none" stroke="${biome.waterColor}" stroke-width="20"/>
+                          <path d="M -50 36 Q 75 24, 150 36 T 350 36" fill="none" stroke="#e0f2fe" stroke-width="6" stroke-dasharray="10 12" opacity="0.8"/>
                         `
                             : ''
                         }
-                        <path d="M ${svgStartX} 0 C ${svgStartX} ${svgMidY}, ${svgEndX} ${svgMidY}, ${svgEndX} ${showRiverBridge ? 68 : 52}"
-                          fill="none" stroke="${node.completed ? '#059669' : biome.roadBorder}" stroke-width="24" stroke-linecap="round"/>
-                        <path d="M ${svgStartX} 0 C ${svgStartX} ${svgMidY}, ${svgEndX} ${svgMidY}, ${svgEndX} ${showRiverBridge ? 68 : 52}"
-                          fill="none" stroke="${node.completed ? '#6ee7b7' : biome.roadFill}" stroke-width="16" stroke-linecap="round"/>
-                        <path d="M ${svgStartX} 0 C ${svgStartX} ${svgMidY}, ${svgEndX} ${svgMidY}, ${svgEndX} ${showRiverBridge ? 68 : 52}"
-                          fill="none" stroke="${node.completed ? '#ffffff' : biome.roadDots}" stroke-width="5" stroke-dasharray="2 12" stroke-linecap="round"/>
+                        <!-- Crisp Angular Paper Mario Track Fold -->
+                        <polyline points="${svgStartX},0 ${svgStartX},${svgMidY} ${svgEndX},${svgMidY} ${svgEndX},${showRiverBridge ? 72 : 58}"
+                          fill="none" stroke="#ffffff" stroke-width="22" stroke-linejoin="round" stroke-linecap="square" opacity="0.9"/>
+                        <polyline points="${svgStartX},0 ${svgStartX},${svgMidY} ${svgEndX},${svgMidY} ${svgEndX},${showRiverBridge ? 72 : 58}"
+                          fill="none" stroke="${node.completed ? biome.roadDoneBorder : biome.roadBorder}" stroke-width="18" stroke-linejoin="round" stroke-linecap="square"/>
+                        <polyline points="${svgStartX},0 ${svgStartX},${svgMidY} ${svgEndX},${svgMidY} ${svgEndX},${showRiverBridge ? 72 : 58}"
+                          fill="none" stroke="${node.completed ? biome.roadDoneFill : biome.roadFill}" stroke-width="12" stroke-linejoin="round" stroke-linecap="square"/>
+                        <polyline points="${svgStartX},0 ${svgStartX},${svgMidY} ${svgEndX},${svgMidY} ${svgEndX},${showRiverBridge ? 72 : 58}"
+                          fill="none" stroke="${biome.roadShine}" stroke-width="3" stroke-dasharray="10 8" stroke-linejoin="round" opacity="0.8"/>
                         ${
                           showRiverBridge
                             ? `
-                          <rect x="${(svgStartX + svgEndX) / 2 - 22}" y="22" width="44" height="24" rx="4" fill="#92400e" stroke="#fef3c7" stroke-width="2"/>
-                          <line x1="${(svgStartX + svgEndX) / 2 - 14}" y1="22" x2="${(svgStartX + svgEndX) / 2 - 14}" y2="46" stroke="#fde68a" stroke-width="2"/>
-                          <line x1="${(svgStartX + svgEndX) / 2}" y1="22" x2="${(svgStartX + svgEndX) / 2}" y2="46" stroke="#fde68a" stroke-width="2"/>
-                          <line x1="${(svgStartX + svgEndX) / 2 + 14}" y1="22" x2="${(svgStartX + svgEndX) / 2 + 14}" y2="46" stroke="#fde68a" stroke-width="2"/>
+                          <g class="paper-sticker">
+                            <rect x="${svgEndX - 24}" y="22" width="48" height="26" rx="3" fill="#b45309" stroke="#fffbeb" stroke-width="2.2"/>
+                            <line x1="${svgEndX - 14}" y1="22" x2="${svgEndX - 14}" y2="48" stroke="#fef3c7" stroke-width="2"/>
+                            <line x1="${svgEndX}" y1="22" x2="${svgEndX}" y2="48" stroke="#fef3c7" stroke-width="2"/>
+                            <line x1="${svgEndX + 14}" y1="22" x2="${svgEndX + 14}" y2="48" stroke="#fef3c7" stroke-width="2"/>
+                          </g>
                         `
                             : ''
                         }
                       </svg>
                     </div>
 
-                    <!-- Interactive Map Station on 3D Island Pedestal -->
-                    <div class="flex flex-col items-center relative z-10" style="transform: translateX(${currX}px)">
+                    <!-- Interactive Octagonal Paper Mario Medallion Node -->
+                    <div class="flex flex-col items-center relative z-20" style="transform: translateX(${currX}px)">
                       ${
                         node.isActiveNext
                           ? `
-                        <div class="animate-avatar mb-1.5 px-3 py-1 rounded-full bg-gradient-to-r from-amber-400 to-yellow-300 text-amber-950 font-extrabold text-xs border-2 border-white shadow-md flex items-center gap-1.5">
+                        <div class="animate-avatar mb-1.5 px-3 py-1 rounded-full bg-gradient-to-r from-amber-300 to-yellow-200 text-stone-900 font-black text-xs border-2 border-white shadow-md flex items-center gap-1.5 paper-sticker">
                           <span class="text-base">🏃</span>
                           <span>DU BIST HIER</span>
                         </div>
@@ -1404,7 +1658,7 @@
                       ${
                         (node.type === 'boss' || node.type === 'hard') && !node.completed
                           ? `
-                        <div class="mb-1.5 bg-slate-900/90 text-white px-2.5 py-1 rounded-xl border border-rose-400/60 shadow-md min-w-[125px]">
+                        <div class="mb-1.5 bg-stone-900/95 text-white px-2.5 py-1 rounded-xl border-2 border-white shadow-md min-w-[125px]">
                           <div class="flex justify-between items-center text-xs font-extrabold gap-2">
                             <span class="text-rose-300">${node.type === 'boss' ? '🏰 BOSS' : '⚔️ HP'}</span>
                             <span>${node.hpRemaining}/${node.hpTotal} HP</span>
@@ -1417,84 +1671,83 @@
                           : ''
                       }
 
-                      <!-- Node Button + 3D Island Turf Base -->
-                      <div class="island-pedestal">
-                        <button onclick="${clickAction}" class="map-node ${nodeStyleClass} ${sizeClass} flex flex-col items-center justify-center relative z-10">
-                          ${renderNodeIllustration(node, cat)}
-                          <span class="text-xs font-extrabold tracking-tight leading-none mt-0.5 px-1.5 py-0.2 rounded bg-black/20 text-white">
-                            ${node.type === 'shop' ? '3 Items' : node.durationMinutes + 'm'}
-                          </span>
+                      <div class="relative flex items-center justify-center">
+                        <!-- Yellow Triangular Paper Flag on Completed Nodes (like Port Prisma screenshot!) -->
+                        ${
+                          showYellowFlag
+                            ? `
+                          <svg viewBox="0 0 36 44" class="w-8 h-10 -mr-2 -mt-6 paper-sticker pointer-events-none z-30">
+                            <line x1="6" y1="6" x2="6" y2="42" stroke="#78350f" stroke-width="3.5" stroke-linecap="round"/>
+                            <polygon points="8,7 34,15 8,24" fill="#facc15" stroke="#ffffff" stroke-width="2"/>
+                          </svg>
+                        `
+                            : ''
+                        }
+
+                        <button onclick="${clickAction}" class="paper-octagon-wrap cursor-pointer">
+                          <div class="paper-octagon-inner ${sizeClass} p-1" style="background: ${octagonInnerBg}; color: ${octagonText};">
+                            ${renderNodeIllustration(node, cat)}
+                            <span class="text-[10px] font-black tracking-tight leading-none mt-0.5 px-1.5 py-0.5 rounded bg-stone-900/20 text-white">
+                              ${node.type === 'shop' ? '3 Items' : node.durationMinutes + 'm'}
+                            </span>
+                          </div>
                         </button>
-                        <svg width="96" height="24" viewBox="0 0 96 24" class="-mt-3 z-0 pointer-events-none">
-                          <ellipse cx="48" cy="14" rx="44" ry="9" fill="${pedestalColor}"/>
-                          <ellipse cx="48" cy="10" rx="44" ry="8" fill="${pedestalTop}" stroke="#ffffff" stroke-width="1.5"/>
-                        </svg>
                       </div>
 
-                      <!-- Map Signpost / Level Banner Card -->
-                      <div onclick="${clickAction}" class="mt-1 cursor-pointer bg-white/95 backdrop-blur px-3 py-1.5 rounded-2xl border-2 ${
-                    node.type === 'shop'
-                      ? 'border-amber-400 shadow-md'
-                      : node.type === 'portal'
-                      ? 'border-purple-400 shadow-md'
-                      : (node.type === 'boss' || node.type === 'hard') && !node.completed
-                      ? 'border-rose-400 shadow-md'
-                      : node.isActiveNext
-                      ? 'border-amber-400 shadow-md'
-                      : 'border-slate-200/90 shadow-xs'
-                  } max-w-[245px] text-center transition-transform hover:scale-[1.02]">
-                        <div class="flex items-center justify-center gap-1.5 text-xs font-extrabold flex-wrap">
+                      <!-- Parchment Signpost Card -->
+                      <div onclick="${clickAction}" class="paper-signpost mt-1.5 cursor-pointer px-3 py-1.5 rounded-xl max-w-[245px] text-center transition-transform hover:scale-[1.02]">
+                        <div class="flex items-center justify-center gap-1.5 text-[11px] font-extrabold flex-wrap">
                           ${
                             node.type !== 'shop'
-                              ? `<span class="text-slate-500">${node.startTime}–${node.endTime}</span>`
+                              ? `<span class="text-stone-500">${node.startTime}–${node.endTime}</span>`
                               : ''
                           }
                           <span class="px-1.5 py-0.2 rounded ${
                             node.type === 'shop'
-                              ? 'bg-amber-100 text-amber-900'
+                              ? 'bg-amber-200 text-amber-950'
                               : node.type === 'portal'
-                              ? 'bg-purple-100 text-purple-900'
+                              ? 'bg-purple-200 text-purple-950'
                               : node.type === 'hard'
-                              ? 'bg-red-100 text-red-800'
+                              ? 'bg-red-200 text-red-900'
                               : node.type === 'boss'
-                              ? 'bg-rose-100 text-rose-900'
-                              : 'bg-slate-100 text-slate-700'
+                              ? 'bg-rose-200 text-rose-950'
+                              : 'bg-stone-200 text-stone-800'
                           }">${badgeLabel}</span>
                           ${
                             node.energyMatch === 'peak' && !node.completed
-                              ? `<span class="text-amber-600" title="Früh / im Biorhythmus-Hoch geplant">⚡Früh-Fokus</span>`
+                              ? `<span class="text-amber-700" title="Früh / im Biorhythmus-Hoch geplant">⚡Früh</span>`
                               : ''
                           }
                         </div>
-                        <div class="text-xs font-extrabold text-slate-800 mt-0.5 ${
+                        <div class="text-xs font-black text-stone-900 mt-0.5 ${
                           node.completed && node.type !== 'shop' ? 'line-through opacity-60' : ''
                         }">
                           ${escapeHtml(node.title)}
                         </div>
                         ${
                           node.type === 'shop'
-                            ? `<div class="text-xs font-bold ${
-                                node.unlocked ? 'text-emerald-700' : 'text-amber-700'
+                            ? `<div class="text-[11px] font-bold ${
+                                node.unlocked ? 'text-emerald-700' : 'text-amber-800'
                               } mt-0.5">${
                                 node.unlocked
                                   ? '✨ Freigeschaltet! Tippe zum Einkaufen'
-                                  : '🔒 Noch die Aufgabe davor erledigen!'
+                                  : '🔒 Aufgabe davor erledigen!'
                               }</div>`
                             : ''
                         }
                         ${
                           node.type === 'portal'
-                            ? `<div class="text-xs font-bold text-purple-700 mt-0.5">🌀 Tippe, um durchs Portal in die Bonuswelt zu reisen!</div>`
+                            ? `<div class="text-[11px] font-bold text-purple-800 mt-0.5">🌀 Portal zur Bonuswelt öffnen</div>`
                             : ''
                         }
                         ${
                           node.type === 'boss' && !node.isHard && !node.completed
-                            ? `<div class="text-xs font-bold text-amber-700 mt-0.5">🏁 Letztes Level vor dem Feierabend!</div>`
+                            ? `<div class="text-[11px] font-bold text-rose-800 mt-0.5">🏁 Letztes Level vor Feierabend!</div>`
                             : ''
                         }
                         ${
                           node.type === 'event' && node.bufferAfter
-                            ? `<div class="text-xs font-semibold text-emerald-700 mt-0.5">🛡️ +${node.bufferAfter} Min Puffer danach</div>`
+                            ? `<div class="text-[11px] font-semibold text-emerald-800 mt-0.5">🛡️ +${node.bufferAfter} Min Puffer</div>`
                             : ''
                         }
                       </div>
@@ -1503,26 +1756,25 @@
                 })
                 .join('')}
 
-              <!-- SUPER MARIO GOAL FLAGPOLE & BLOCK PYRAMID (Feierabend-Cut) -->
-              <div class="flex flex-col items-center pt-1">
-                <svg width="160" height="74" viewBox="0 0 160 74" class="overflow-visible drop-shadow">
-                  <!-- Connecting Path to Goal -->
-                  <line x1="80" y1="0" x2="80" y2="55" stroke="${biome.roadBorder}" stroke-width="16" stroke-linecap="round"/>
-                  <line x1="80" y1="0" x2="80" y2="55" stroke="${biome.roadFill}" stroke-width="10" stroke-linecap="round"/>
-                  <!-- Stepped Mario Pyramid Blocks -->
-                  <rect x="30" y="54" width="18" height="16" rx="2" fill="#d97706" stroke="#fef3c7" stroke-width="1.5"/>
-                  <rect x="48" y="42" width="18" height="28" rx="2" fill="#f59e0b" stroke="#fef3c7" stroke-width="1.5"/>
-                  <rect x="66" y="50" width="28" height="20" rx="3" fill="#b45309" stroke="#fef3c7" stroke-width="2"/>
-                  <!-- Golden Flagpole -->
-                  <line x1="80" y1="10" x2="80" y2="50" stroke="#fef08a" stroke-width="4"/>
-                  <circle cx="80" cy="8" r="5" fill="#fde047" stroke="#b45309" stroke-width="2"/>
-                  <!-- Waving Pennant Flag -->
-                  <polygon points="82,12 126,20 82,29" fill="#10b981" stroke="#ffffff" stroke-width="2"/>
-                  <text x="96" y="24" font-size="10" fill="#fff" font-weight="bold">★</text>
+              <!-- PAPER MARIO GOAL FLAGPOLE & CARDBOARD STAIRWAY (Feierabend-Cut) -->
+              <div class="flex flex-col items-center pt-2 relative w-full">
+                <svg width="180" height="84" viewBox="0 0 180 84" class="overflow-visible paper-sticker">
+                  <polyline points="90,0 90,62" fill="none" stroke="#ffffff" stroke-width="20"/>
+                  <polyline points="90,0 90,62" fill="none" stroke="${biome.roadBorder}" stroke-width="15"/>
+                  <polyline points="90,0 90,62" fill="none" stroke="${biome.roadFill}" stroke-width="9"/>
+                  <!-- Cardboard Stepped Stair Pyramid -->
+                  <rect x="34" y="60" width="22" height="18" rx="2" fill="#d97706" stroke="#ffffff" stroke-width="2"/>
+                  <rect x="56" y="46" width="22" height="32" rx="2" fill="#f59e0b" stroke="#ffffff" stroke-width="2"/>
+                  <rect x="78" y="54" width="32" height="24" rx="3" fill="#b45309" stroke="#ffffff" stroke-width="2"/>
+                  <!-- Golden Flagpole & Waving Cutout Pennant -->
+                  <line x1="94" y1="10" x2="94" y2="54" stroke="#fef08a" stroke-width="4.5" stroke-linecap="round"/>
+                  <circle cx="94" cy="8" r="6" fill="#fde047" stroke="#ffffff" stroke-width="2"/>
+                  <polygon points="97,12 146,21 97,31" fill="#10b981" stroke="#ffffff" stroke-width="2.2"/>
+                  <text x="114" y="25" font-size="11" fill="#fff" font-weight="bold">★</text>
                 </svg>
-                <div class="-mt-1 px-4 py-2 rounded-2xl bg-gradient-to-r from-emerald-800 to-teal-800 text-white text-xs font-extrabold shadow-md border-2 border-emerald-300/60 flex flex-col items-center gap-0.5 text-center">
-                  <span>🏁 Ziel-Flagge: Feierabend-Cut (${currentSchedule.ambition.workEndHour}:00 Uhr)</span>
-                  <span class="text-emerald-200 font-semibold">Stufe „${currentSchedule.ambition.name}“ – ab hier gehört der Abend dir!</span>
+                <div class="paper-plaque -mt-1 px-5 py-2 rounded-2xl text-xs font-extrabold flex flex-col items-center gap-0.5 text-center">
+                  <span class="text-stone-900">🏁 Ziel-Flagge: Feierabend-Cut (${currentSchedule.ambition.workEndHour}:00 Uhr)</span>
+                  <span class="text-stone-600 font-bold text-[11px]">Stufe „${currentSchedule.ambition.name}“ – ab hier gehört der Abend dir!</span>
                 </div>
               </div>
             </div>
@@ -2036,6 +2288,112 @@
             </button>
           </form>
         </div>
+
+        <!-- Collapsible Management Accordions: Tasks & Calendar Events -->
+        <div class="space-y-2.5 pt-1">
+          <!-- Einklappbare Liste: Alle Aufgaben -->
+          <details class="bg-white rounded-2xl border-2 border-slate-200 shadow-sm group">
+            <summary class="p-3.5 cursor-pointer list-none flex items-center justify-between text-xs font-extrabold text-slate-800 select-none">
+              <div class="flex items-center gap-2">
+                <span>📋</span>
+                <span>Alle Aufgaben verwalten (${(state.tasks || []).length})</span>
+              </div>
+              <span class="text-slate-400 group-open:rotate-180 transition-transform">▼</span>
+            </summary>
+            <div class="px-3.5 pb-3.5 pt-1 border-t border-slate-100 space-y-2">
+              ${
+                (state.tasks || []).length === 0
+                  ? `<p class="text-xs text-slate-500 py-2 text-center">Aktuell sind keine Aufgaben gespeichert.</p>`
+                  : `
+                <div class="space-y-1.5 max-h-64 overflow-y-auto pr-1">
+                  ${(state.tasks || [])
+                    .map((t) => {
+                      const cat =
+                        window.QUESTDAY_DATA.categories[t.category] ||
+                        window.QUESTDAY_DATA.categories.work;
+                      const isPostponed = t.postponedUntil && t.postponedUntil > state.todayStr;
+                      return `
+                        <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2 text-xs">
+                          <div class="min-w-0 flex-1">
+                            <div class="font-extrabold text-slate-800 truncate ${
+                              t.completed ? 'line-through opacity-60' : ''
+                            }">
+                              ${cat.icon} ${escapeHtml(t.title)}
+                            </div>
+                            <div class="text-[11px] text-slate-500 flex items-center gap-1.5 flex-wrap mt-0.5">
+                              <span>⏱️ ${t.durationMinutes || 30}m</span>
+                              <span>• 📅 bis ${t.deadline || state.todayStr}</span>
+                              ${
+                                t.completed
+                                  ? `<span class="px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800 font-bold">Erledigt</span>`
+                                  : isPostponed
+                                  ? `<span class="px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 font-bold">Verschoben bis ${t.postponedUntil}</span>`
+                                  : ''
+                              }
+                            </div>
+                          </div>
+                          <button onclick="window.QuestApp.deleteTask('${t.id}')" class="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 font-extrabold flex-shrink-0" title="Aufgabe endgültig löschen">
+                            🗑️ Löschen
+                          </button>
+                        </div>
+                      `;
+                    })
+                    .join('')}
+                </div>
+                ${
+                  (state.tasks || []).some((t) => t.completed)
+                    ? `
+                  <button onclick="window.QuestApp.clearCompletedTasks()" class="w-full py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold">
+                    🧹 Alle erledigten Aufgaben entfernen
+                  </button>
+                `
+                    : ''
+                }
+              `
+              }
+            </div>
+          </details>
+
+          <!-- Einklappbare Liste: Alle Kalendereinträge / Termine -->
+          <details class="bg-white rounded-2xl border-2 border-slate-200 shadow-sm group">
+            <summary class="p-3.5 cursor-pointer list-none flex items-center justify-between text-xs font-extrabold text-slate-800 select-none">
+              <div class="flex items-center gap-2">
+                <span>📅</span>
+                <span>Alle Kalendereinträge verwalten (${(state.events || []).length})</span>
+              </div>
+              <span class="text-slate-400 group-open:rotate-180 transition-transform">▼</span>
+            </summary>
+            <div class="px-3.5 pb-3.5 pt-1 border-t border-slate-100 space-y-2">
+              ${
+                (state.events || []).length === 0
+                  ? `<p class="text-xs text-slate-500 py-2 text-center">Aktuell sind keine festen Termine gespeichert.</p>`
+                  : `
+                <div class="space-y-1.5 max-h-64 overflow-y-auto pr-1">
+                  ${[...(state.events || [])]
+                    .sort((a, b) => (a.date + a.startTime).localeCompare(b.date + b.startTime))
+                    .map(
+                      (ev) => `
+                        <div class="p-2.5 rounded-xl bg-blue-50/50 border border-blue-200 flex items-center justify-between gap-2 text-xs">
+                          <div class="min-w-0 flex-1">
+                            <div class="font-extrabold text-slate-800 truncate">📅 ${escapeHtml(ev.title)}</div>
+                            <div class="text-[11px] text-slate-600 mt-0.5">
+                              ${ev.date} • ${ev.startTime} – ${ev.endTime} Uhr
+                              ${ev.source === 'gcal' ? '<span class="ml-1 px-1.5 rounded bg-blue-100 text-blue-800 font-bold">GCal</span>' : ''}
+                            </div>
+                          </div>
+                          <button onclick="window.QuestApp.deleteEvent('${ev.id}')" class="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 font-extrabold flex-shrink-0" title="Termin löschen">
+                            🗑️ Löschen
+                          </button>
+                        </div>
+                      `
+                    )
+                    .join('')}
+                </div>
+              `
+              }
+            </div>
+          </details>
+        </div>
       </div>
     `;
   }
@@ -2186,10 +2544,13 @@
           </div>
         </div>
 
-        <!-- Reset Demo Button -->
-        <div class="text-center pt-1">
-          <button onclick="window.QuestApp.resetDemoData()" class="text-xs font-bold text-slate-400 hover:text-rose-600 underline">
-            Beispieldaten auf Anfang zurücksetzen
+        <!-- Reset / Demo Data Actions -->
+        <div class="text-center pt-1 flex items-center justify-center gap-4 flex-wrap">
+          <button onclick="window.QuestApp.resetDemoData()" class="text-xs font-bold text-slate-500 hover:text-rose-600 underline">
+            🗑️ Alle Daten zurücksetzen (Leere App)
+          </button>
+          <button onclick="window.QuestApp.loadDemoData()" class="text-xs font-bold text-slate-400 hover:text-emerald-600 underline">
+            ✨ Demo-Woche zum Testen laden
           </button>
         </div>
       </div>
@@ -2522,7 +2883,7 @@
             }">
               ${
                 isProject
-                  ? `🌀 BONUSWELT-SESSION (${n.levelCode})`
+                  ? `🌀 BONUSWELT-SESSION (${n.sessionNum || 1}/${n.sessionTotal || 1})`
                   : isDayFinale
                   ? `🏰 TAGES-BOSS (${n.levelCode})`
                   : n.type === 'hard'
@@ -2544,7 +2905,7 @@
               isProject && n.projectTitle
                 ? `<div class="text-xs font-bold text-purple-700 mt-0.5">Projekt: ${escapeHtml(
                     n.projectTitle
-                  )} • Session ${n.sessionNumber}/${n.milestoneTotalSessions}</div>`
+                  )} • Session ${n.sessionNum || 1}/${n.sessionTotal || 1}</div>`
                 : ''
             }
           </div>
@@ -2667,6 +3028,12 @@
                     ? `
                   <button onclick="window.QuestApp.deleteTask('${n.taskId}')" class="px-3 py-2 rounded-xl border border-rose-200 text-xs font-bold text-rose-600 hover:bg-rose-50">
                     🗑️ Löschen
+                  </button>
+                `
+                    : isEvent && n.eventId
+                    ? `
+                  <button onclick="window.QuestApp.deleteEvent('${n.eventId}')" class="px-3 py-2 rounded-xl border border-rose-200 text-xs font-bold text-rose-600 hover:bg-rose-50">
+                    🗑️ Termin löschen
                   </button>
                 `
                     : ''
@@ -2839,8 +3206,11 @@
       }
 
       state.coins -= item.cost;
-      shop.purchased = shop.purchased || {};
-      shop.purchased[itemId] = bought + 1;
+      if (!state.shopState || state.shopState.dateStr !== dateStr) {
+        state.shopState = { dateStr, purchases: {} };
+      }
+      state.shopState.purchases = state.shopState.purchases || {};
+      state.shopState.purchases[itemId] = bought + 1;
       state.inventory = state.inventory || {};
       state.inventory[itemId] = (state.inventory[itemId] || 0) + 1;
 
@@ -3016,6 +3386,12 @@
       if (!node) return;
 
       if (node.type === 'campfire') {
+        if (state.completedCampfires && state.completedCampfires[node.id]) {
+          this.closeModal();
+          return;
+        }
+        state.completedCampfires = state.completedCampfires || {};
+        state.completedCampfires[node.id] = true;
         SoundFX.campfire();
         awardRewards(15, 20, '🏕️ Lagerfeuer-Pause genossen!');
         this.closeModal();
@@ -3060,6 +3436,8 @@
               ms ? ms.totalSessions : 1
             })`,
             date: state.todayStr,
+            weekKey: window.QuestScheduler.weekKey(node.dateStr || state.todayStr),
+            minutes: node.durationMinutes || proj.sessionMinutes || 60,
             worldIndex: currentWorldIdx
           });
 
@@ -3077,9 +3455,12 @@
           }
 
           const totals = window.QuestScheduler.projectTotals(proj);
-          if (totals.remaining === 0 && proj.kind === 'big') {
-            bigProjectFinished = true;
-            state.bonusWorldIndex = currentWorldIdx + 1;
+          if (totals.remaining === 0) {
+            proj.completed = true;
+            if (proj.kind === 'big') {
+              bigProjectFinished = true;
+              state.bonusWorldIndex = currentWorldIdx + 1;
+            }
           }
         }
 
@@ -3133,7 +3514,24 @@
       state.tasks = (state.tasks || []).filter((t) => t.id !== taskId);
       saveState();
       this.closeModal();
-      showToast('🗑️ Aufgabe aus dem Plan entfernt.');
+      showToast('🗑️ Aufgabe entfernt.');
+      render();
+    },
+
+    clearCompletedTasks() {
+      const before = (state.tasks || []).length;
+      state.tasks = (state.tasks || []).filter((t) => !t.completed);
+      const removed = before - state.tasks.length;
+      saveState();
+      showToast(`🧹 ${removed} erledigte Aufgabe(n) entfernt.`);
+      render();
+    },
+
+    deleteEvent(eventId) {
+      state.events = (state.events || []).filter((ev) => ev.id !== eventId);
+      saveState();
+      this.closeModal();
+      showToast('🗑️ Kalendereintrag entfernt.');
       render();
     },
 
@@ -3449,7 +3847,16 @@
       localStorage.removeItem(STORAGE_KEY);
       state = createStarterState();
       saveState();
-      showToast('🔄 Beispiel-Woche wurde frisch geladen!');
+      showToast('🔄 App auf sauberen Startzustand zurückgesetzt!');
+      render();
+    },
+
+    loadDemoData() {
+      state = createDemoState();
+      state.activeTab = 'overworld';
+      saveState();
+      SoundFX.bossDefeat();
+      showToast('✨ Demo-Woche zum Testen geladen!');
       render();
     }
   };

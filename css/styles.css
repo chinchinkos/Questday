@@ -268,6 +268,145 @@ body {
   animation: pulseRing 2s ease-in-out infinite;
 }
 
+/* =========================================================
+   PAPER MARIO CRAFT DIORAMA STYLES
+   ========================================================= */
+.paper-map-canvas {
+  position: relative;
+  border-radius: 26px;
+  border: 4px solid #78350f;
+  box-shadow:
+    inset 0 0 0 3px rgba(255, 255, 255, 0.55),
+    0 10px 0 #451a03,
+    0 18px 28px rgba(15, 23, 42, 0.24);
+  overflow: hidden;
+}
+
+/* Subtle craft cardstock fiber + corrugated paper grid overlay */
+.paper-grain-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.24;
+  background-image:
+    radial-gradient(rgba(120, 53, 15, 0.28) 1px, transparent 1px),
+    radial-gradient(rgba(255, 255, 255, 0.45) 1px, transparent 1px);
+  background-size: 14px 14px;
+  background-position: 0 0, 7px 7px;
+  z-index: 1;
+}
+
+/* Corrugated cardboard horizontal stripe pattern */
+.paper-cardboard-lines {
+  background-image: repeating-linear-gradient(
+    0deg,
+    rgba(0, 0, 0, 0.04) 0px,
+    rgba(0, 0, 0, 0.04) 3px,
+    transparent 3px,
+    transparent 8px
+  );
+}
+
+/* Port Prisma-inspired Parchment Title Plaque */
+.paper-plaque {
+  position: relative;
+  background: linear-gradient(180deg, #fef9eb 0%, #f5ebd1 100%);
+  border: 3px solid #78350f;
+  box-shadow:
+    inset 0 0 0 2px #ffffff,
+    0 5px 0 #92400e,
+    0 10px 18px rgba(15, 23, 42, 0.18);
+  color: #292524;
+  overflow: hidden;
+}
+
+.paper-plaque::before,
+.paper-plaque::after {
+  content: '';
+  position: absolute;
+  width: 44px;
+  height: 14px;
+  background: linear-gradient(
+    90deg,
+    #ef4444 0%, #ef4444 33.3%,
+    #3b82f6 33.3%, #3b82f6 66.6%,
+    #facc15 66.6%, #facc15 100%
+  );
+  border-top: 1.5px solid #fff;
+  border-bottom: 1.5px solid #fff;
+  pointer-events: none;
+}
+.paper-plaque::before {
+  top: 7px;
+  left: -13px;
+  transform: rotate(-42deg);
+}
+.paper-plaque::after {
+  bottom: 7px;
+  right: -13px;
+  transform: rotate(-42deg);
+}
+
+/* Masking / Washi Tape accent for pinned cards */
+.paper-tape {
+  position: relative;
+}
+.paper-tape::before {
+  content: '';
+  position: absolute;
+  top: -7px;
+  left: 50%;
+  transform: translateX(-50%) rotate(-2deg);
+  width: 54px;
+  height: 14px;
+  background: rgba(254, 240, 138, 0.88);
+  border-left: 2px dashed rgba(180, 83, 9, 0.35);
+  border-right: 2px dashed rgba(180, 83, 9, 0.35);
+  box-shadow: 0 2px 3px rgba(0, 0, 0, 0.12);
+  pointer-events: none;
+  z-index: 5;
+}
+
+/* White Paper Cutout Sticker shadow for SVG Dioramas */
+.paper-sticker {
+  filter:
+    drop-shadow(0 0 1.5px #ffffff)
+    drop-shadow(0 0 1.5px #ffffff)
+    drop-shadow(2px 4px 0 rgba(41, 37, 36, 0.28));
+}
+
+/* Octagonal Paper Medallion Node (Paper Mario Color Splash style) */
+.paper-octagon-wrap {
+  padding: 5px;
+  background: #ffffff;
+  clip-path: polygon(26% 0%, 74% 0%, 100% 26%, 100% 74%, 74% 100%, 26% 100%, 0% 74%, 0% 26%);
+  filter: drop-shadow(0 6px 0 rgba(41, 37, 36, 0.42)) drop-shadow(0 10px 14px rgba(15, 23, 42, 0.25));
+  transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.paper-octagon-wrap:hover {
+  transform: translateY(-4px) scale(1.06);
+}
+.paper-octagon-wrap:active {
+  transform: translateY(3px) scale(0.96);
+}
+.paper-octagon-inner {
+  clip-path: polygon(26% 0%, 74% 0%, 100% 26%, 100% 74%, 74% 100%, 26% 100%, 0% 74%, 0% 26%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Paper Signpost Card below each node */
+.paper-signpost {
+  background: linear-gradient(180deg, #fffdf7 0%, #f7eed6 100%);
+  border: 2.5px solid #78350f;
+  box-shadow:
+    inset 0 0 0 1.5px #ffffff,
+    0 4px 0 #92400e,
+    0 7px 14px rgba(15, 23, 42, 0.16);
+}
+
 /* Custom Scrollbar */
 ::-webkit-scrollbar {
   width: 5px;
