@@ -296,7 +296,20 @@ window.QuestScheduler = (function () {
     const completedTodayTasks = regularTasks.filter(
       (t) => t.completed && (!t.completedDate || t.completedDate === todayStr)
     );
-    const openTasks = [...regularTasks.filter((t) => !t.completed), ...projectStageTasks].sort(
+
+    const openRegularTasks = regularTasks.filter((t) => !t.completed);
+    const fixedTimeTasks = [];
+    const autoRegularTasks = [];
+    openRegularTasks.forEach((t) => {
+      const targetDate = t.fixedDate || t.deadline || todayStr;
+      if (t.fixedStartTime && targetDate >= todayStr) {
+        fixedTimeTasks.push({ task: t, targetDate });
+      } else {
+        autoRegularTasks.push(t);
+      }
+    });
+
+    const openTasks = [...autoRegularTasks, ...projectStageTasks].sort(
       (a, b) => computeTaskPriority(b, todayStr) - computeTaskPriority(a, todayStr)
     );
 
@@ -304,9 +317,11 @@ window.QuestScheduler = (function () {
     const todayObj = weekDays[0];
     completedTodayTasks.forEach((t, idx) => {
       const boss = isBossTask(t);
-      const startTime = t.scheduledStart || minToTime((ambition.workStartHour + idx) * 60);
+      const startTime =
+        t.scheduledStart || t.fixedStartTime || minToTime((ambition.workStartHour + idx) * 60);
       const endTime =
         t.scheduledEnd ||
+        t.fixedEndTime ||
         minToTime((ambition.workStartHour + idx) * 60 + (t.durationMinutes || 30));
       todayObj.occupiedIntervals.push({
         start: timeToMin(startTime),
@@ -320,6 +335,7 @@ window.QuestScheduler = (function () {
         type: boss ? 'hard' : 'task',
         isHard: boss,
         isBoss: boss,
+        isFixedTime: Boolean(t.fixedStartTime),
         title: t.title,
         category: t.category || 'work',
         importance: t.importance || 'normal',
@@ -333,6 +349,81 @@ window.QuestScheduler = (function () {
         hpRemaining: 0,
         completed: true
       });
+    });
+
+    // Place tasks with an explicit user-chosen time directly on their target day & time
+    fixedTimeTasks.forEach(({ task, targetDate }) => {
+      const day = weekDays.find((d) => d.dateStr === targetDate);
+      if (!day) return; // Target date is outside the current 7-day rolling window
+
+      const start = timeToMin(task.fixedStartTime);
+      const explicitEnd = task.fixedEndTime ? timeToMin(task.fixedEndTime) : null;
+      const duration =
+        explicitEnd && explicitEnd > start
+          ? explicitEnd - start
+          : Math.max(15, task.durationMinutes || 30);
+      const end = start + duration;
+      const boss = isBossTask({ ...task, durationMinutes: duration });
+      const breakAfter = boss ? day.campfireMinutes : ambition.routineBreakMinutes;
+
+      day.occupiedIntervals.push({
+        start,
+        end: end + breakAfter,
+        type: boss ? 'hard' : 'task'
+      });
+      day.scheduledTaskMinutes += duration;
+      if (boss) {
+        day.bossStagesCount += Math.max(1, Math.ceil(duration / 45));
+      }
+
+      const hpTotal = task.hpTotal || duration;
+      const hpRem = typeof task.hpRemaining === 'number' ? task.hpRemaining : hpTotal;
+
+      day.nodes.push({
+        id: 'node-task-' + task.id,
+        taskId: task.id,
+        projectId: null,
+        milestoneId: null,
+        projectTitle: null,
+        milestoneTitle: null,
+        sessionNum: null,
+        sessionTotal: null,
+        isProjectStage: false,
+        isFixedTime: true,
+        type: boss ? 'hard' : 'task',
+        isHard: boss,
+        isBoss: boss,
+        title: task.title,
+        category: task.category || 'work',
+        importance: task.importance || 'normal',
+        timeAvailability: task.timeAvailability || 'flexible',
+        deadline: task.deadline || targetDate,
+        pastDeadlineWarning: false,
+        dateStr: day.dateStr,
+        startTime: minToTime(start),
+        endTime: minToTime(end),
+        durationMinutes: duration,
+        energyMatch: 'normal',
+        hpTotal,
+        hpRemaining: hpRem,
+        completed: false
+      });
+
+      if (boss && end + day.campfireMinutes <= ambition.workEndHour * 60) {
+        const campId = 'node-camp-' + task.id;
+        day.nodes.push({
+          id: campId,
+          type: 'campfire',
+          title: 'Lagerfeuer-Rast & Durchatmen',
+          dateStr: day.dateStr,
+          startTime: minToTime(end),
+          endTime: minToTime(end + day.campfireMinutes),
+          durationMinutes: day.campfireMinutes,
+          completed: Boolean(state.completedCampfires && state.completedCampfires[campId]),
+          linkedTaskId: task.id,
+          linkedProjectId: null
+        });
+      }
     });
 
     // Project sessions finished today (from the Bonus-World log) stay visible inside today's portal

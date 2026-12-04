@@ -91,14 +91,6 @@ window.QUESTDAY_DATA = {
   // Power-ups mit echter Spielwirkung (fester Katalog)
   powerUps: [
     {
-      id: 'pu-dice',
-      kind: 'powerup',
-      icon: '🎲',
-      name: 'Extra-Würfel',
-      desc: '+1 Neu-Würfeln für die heutige Tages-Challenge',
-      price: 20
-    },
-    {
       id: 'pu-rest',
       kind: 'powerup',
       icon: '☕',
@@ -232,6 +224,166 @@ window.QUESTDAY_DATA = {
       xp: 50,
       coins: 30,
       hint: 'Starte den Tag im eigenen Körper statt im Newsfeed.'
+    },
+    {
+      id: 'ch-11',
+      title: 'Heute immer 5 Minuten zu früh zu Terminen kommen',
+      category: 'Fokus & Ruhe',
+      icon: '⏱️',
+      xp: 55,
+      coins: 35,
+      hint: 'Ein kleines Zeitpolster nimmt Hektik raus und sorgt für einen entspannten Start.'
+    },
+    {
+      id: 'ch-12',
+      title: 'Heute keinen neuen Terminen zusagen',
+      category: 'Grenzen & Schutz',
+      icon: '🛡️',
+      xp: 55,
+      coins: 35,
+      hint: 'Sag heute freundlich „Ich melde mich morgen dazu“ und schütze deinen eigenen Plan.'
+    },
+    {
+      id: 'ch-13',
+      title: 'Heute allen neuen Terminen zusagen, wenn möglich',
+      category: 'Spontanität',
+      icon: '🎉',
+      xp: 60,
+      coins: 40,
+      hint: 'Sag heute bewusst „Ja!“ zu Gelegenheiten und schau, was sich daraus ergibt.'
+    },
+    {
+      id: 'ch-14',
+      title: 'Heute sofort antworten',
+      category: 'Kommunikation',
+      icon: '⚡',
+      xp: 50,
+      coins: 35,
+      hint: 'Nachrichten und Mails direkt kurz beantworten, statt sie mental mitzuschleppen.'
+    },
+    {
+      id: 'ch-15',
+      title: 'Heute bewusst darauf achten, geordnet zu bleiben',
+      category: 'Klarheit',
+      icon: '🗂️',
+      xp: 50,
+      coins: 35,
+      hint: 'Dinge direkt wieder an ihren Platz legen und Aufgaben ruhig Schritt für Schritt abarbeiten.'
     }
+  ],
+
+  // ---------- 3 Vollständige App-Designs (umschaltbar in Einstellungen) ----------
+  themes: {
+    paper: {
+      id: 'paper',
+      name: 'Paper Mario Craft',
+      subtitle: 'Helles Bastel-Diorama • Warm & verspielt',
+      metaColor: '#f6f1e6',
+      previewImg: './assets/paper-meadow.jpg',
+      swatches: ['#f6f1e6', '#059669', '#ef4444', '#3b82f6'],
+      shopName: 'Toads Basar',
+      bonusName: 'Bonuswelt',
+      dayViewName: 'Overworld',
+      backpackName: 'Rucksack'
+    },
+    zelda: {
+      id: 'zelda',
+      name: 'Legend of Zelda',
+      subtitle: 'Hyrule Sheikah-Karte • Antik, Gold & Blau',
+      metaColor: '#101516',
+      previewImg: './assets/zelda-central.jpg',
+      swatches: ['#101516', '#8a7445', '#facc15', '#38bdf8'],
+      shopName: 'Terris Basar',
+      bonusName: 'Schrein-Pfad',
+      dayViewName: 'Hyrule',
+      backpackName: 'Tasche'
+    },
+    solo: {
+      id: 'solo',
+      name: 'Solo Leveling',
+      subtitle: 'Hologramm-System & Hustler-Modus',
+      metaColor: '#030711',
+      previewImg: './assets/solo-system-bg.jpg',
+      swatches: ['#030711', '#071b36', '#00d8ff', '#818cf8'],
+      shopName: 'System-Shop',
+      bonusName: 'Dungeon',
+      dayViewName: 'Quest',
+      backpackName: 'Inventar'
+    }
+  },
+
+  // 7 Hyrule-Regionen im Hyrule-Warriors / BotW Sheikah-Relief-Stil (1 pro Wochentag)
+  zeldaRegions: [
+    {
+      id: 'central',
+      name: 'Zentral-Hyrule',
+      sub: 'Ebene & Schlossgraben',
+      image: './assets/zelda-central.jpg',
+      accent: '#f5c044'
+    },
+    {
+      id: 'eldin',
+      name: 'Eldin-Canyon',
+      sub: 'Todesberg & Caldera',
+      image: './assets/zelda-eldin.jpg',
+      accent: '#fb923c'
+    },
+    {
+      id: 'lanayru',
+      name: 'Lanayru-Seen',
+      sub: 'Zora-Becken & Flüsse',
+      image: './assets/zelda-lanayru.jpg',
+      accent: '#38bdf8'
+    },
+    {
+      id: 'gerudo',
+      name: 'Gerudo-Wüste',
+      sub: 'Dünen & Tafelberge',
+      image: './assets/zelda-gerudo.jpg',
+      accent: '#facc15'
+    },
+    {
+      id: 'hebra',
+      name: 'Hebra-Gipfel',
+      sub: 'Gletscher & Hochland',
+      image: './assets/zelda-hebra.jpg',
+      accent: '#7dd3fc'
+    },
+    {
+      id: 'faron',
+      name: 'Phirone-Wald',
+      sub: 'Urwald & Alte Ruinen',
+      image: './assets/zelda-faron.jpg',
+      accent: '#4ade80'
+    },
+    {
+      id: 'akkala',
+      name: 'Akkala-Hochland',
+      sub: 'Herbstküste & Spirale',
+      image: './assets/zelda-akkala.jpg',
+      accent: '#f59e0b'
+    }
+  ],
+
+  zeldaBonusMap: './assets/zelda-bonus.jpg',
+  soloSystemBg: './assets/solo-system-bg.jpg',
+  soloCalendarBg: './assets/solo-calendar-bg.jpg',
+
+  // Dramatische Solo-Leveling-Zitate & trockene Hustler-Sprüche für die Quest-Info
+  soloQuotes: [
+    'Arise.',
+    'Der Wolf ist einsam, weil ihm niemand folgen kann.',
+    'Der Schmerz von heute ist der Erfolg von morgen.',
+    'I alone level up.',
+    'Erwache. Das System wartet auf niemanden.',
+    'Während andere schlafen, steigt dein Rang.',
+    'Kein Talent. Nur Disziplin und eiskalte Konsequenz.',
+    'Die Schwachen suchen Ausreden. Jäger suchen das nächste Gate.',
+    'Wer bei E-Rank aufgibt, wird nie den Thron sehen.',
+    'Schwer? Gut. Sonst könnte es jeder.',
+    'Jede erledigte Quest trennt dich von deinem alten Ich.',
+    'The System uses me, and I use the System.',
+    'Ruhe kommt nach dem Boss-Raid – nicht davor.',
+    'Komfort ist der Dungeon, aus dem niemand aufsteigt.'
   ]
 };

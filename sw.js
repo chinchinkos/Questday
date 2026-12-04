@@ -1,4 +1,4 @@
-const CACHE_NAME = 'questday-v1';
+const CACHE_NAME = 'questday-v3';
 const ASSETS = [
   './',
   './index.html',
@@ -6,7 +6,19 @@ const ASSETS = [
   './js/data.js',
   './js/scheduler.js',
   './js/app.js',
-  './manifest.json'
+  './manifest.json',
+  './assets/zelda-central.jpg',
+  './assets/zelda-eldin.jpg',
+  './assets/zelda-lanayru.jpg',
+  './assets/zelda-gerudo.jpg',
+  './assets/zelda-hebra.jpg',
+  './assets/zelda-faron.jpg',
+  './assets/zelda-akkala.jpg',
+  './assets/zelda-bonus.jpg',
+  './assets/solo-system-bg.jpg',
+  './assets/solo-calendar-bg.jpg',
+  './assets/paper-meadow.jpg',
+  './assets/paper-forest.jpg'
 ];
 
 self.addEventListener('install', (event) => {
@@ -27,6 +39,14 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   event.respondWith(
-    caches.match(event.request).then((cached) => cached || fetch(event.request))
+    fetch(event.request)
+      .then((res) => {
+        if (res && res.ok && event.request.method === 'GET') {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy)).catch(() => {});
+        }
+        return res;
+      })
+      .catch(() => caches.match(event.request))
   );
 });
