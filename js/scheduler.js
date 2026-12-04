@@ -197,12 +197,14 @@ window.QuestScheduler = (function () {
 
       dayEvents.forEach((ev) => {
         const start = timeToMin(ev.startTime);
-        const end = timeToMin(ev.endTime);
+        const rawEnd = timeToMin(ev.endTime);
+        const end = rawEnd > start ? rawEnd : start + 30;
         const bufferEnd = end + ambition.eventBufferMinutes;
 
         day.occupiedIntervals.push({
           start,
           end: bufferEnd,
+          coreEnd: end,
           type: 'event',
           event: ev
         });
@@ -214,8 +216,8 @@ window.QuestScheduler = (function () {
           title: ev.title,
           category: ev.category || 'work',
           dateStr: day.dateStr,
-          startTime: ev.startTime,
-          endTime: ev.endTime,
+          startTime: minToTime(start),
+          endTime: minToTime(end),
           durationMinutes: Math.max(15, end - start),
           bufferAfter: ambition.eventBufferMinutes,
           source: ev.source || 'local',
@@ -313,45 +315,38 @@ window.QuestScheduler = (function () {
       (a, b) => computeTaskPriority(b, todayStr) - computeTaskPriority(a, todayStr)
     );
 
-    // Place completed tasks onto Today's Overworld first (they stay visible as finished levels)
     const todayObj = weekDays[0];
-    completedTodayTasks.forEach((t, idx) => {
-      const boss = isBossTask(t);
-      const startTime =
-        t.scheduledStart || t.fixedStartTime || minToTime((ambition.workStartHour + idx) * 60);
-      const endTime =
-        t.scheduledEnd ||
-        t.fixedEndTime ||
-        minToTime((ambition.workStartHour + idx) * 60 + (t.durationMinutes || 30));
-      todayObj.occupiedIntervals.push({
-        start: timeToMin(startTime),
-        end: timeToMin(endTime),
-        type: 'done'
-      });
-      todayObj.scheduledTaskMinutes += t.durationMinutes || 30;
-      todayObj.nodes.push({
-        id: 'node-task-' + t.id,
-        taskId: t.id,
-        type: boss ? 'hard' : 'task',
-        isHard: boss,
-        isBoss: boss,
-        isFixedTime: Boolean(t.fixedStartTime),
-        title: t.title,
-        category: t.category || 'work',
-        importance: t.importance || 'normal',
-        timeAvailability: t.timeAvailability || 'flexible',
-        deadline: t.deadline || null,
-        dateStr: todayStr,
-        startTime,
-        endTime,
-        durationMinutes: t.durationMinutes || 30,
-        hpTotal: t.hpTotal || t.durationMinutes || 30,
-        hpRemaining: 0,
-        completed: true
-      });
-    });
 
-    // Place tasks with an explicit user-chosen time directly on their target day & time
+    // Helper: check if an interval overlaps any real occupied block (ignoring soft lunch_guard when placing completed/fixed items)
+    function collidesWithOccupied(day, start, end, includeLunchGuard) {
+      return day.occupiedIntervals.some((iv) => {
+        if (!includeLunchGuard && iv.type === 'lunch_guard') return false;
+        const ivEnd = iv.coreEnd != null ? iv.coreEnd : iv.end;
+        return start < ivEnd && end > iv.start;
+      });
+    }
+
+    // Helper: find a non-overlapping slot on a day for completed tasks / completed Bonuswelt sessions
+    function findCollisionFreeDoneSlot(day, preferredStart, duration) {
+      const dur = Math.max(15, duration || 30);
+      if (
+        typeof preferredStart === 'number' &&
+        !collidesWithOccupied(day, preferredStart, preferredStart + dur, false)
+      ) {
+        return { start: preferredStart, end: preferredStart + dur };
+      }
+      const scanStart = ambition.workStartHour * 60;
+      const scanEnd = 22 * 60;
+      for (let s = scanStart; s + dur <= scanEnd; s += 15) {
+        if (!collidesWithOccupied(day, s, s + dur, false)) {
+          return { start: s, end: s + dur };
+        }
+      }
+      const fallback = typeof preferredStart === 'number' ? preferredStart : scanStart;
+      return { start: fallback, end: fallback + dur };
+    }
+
+    // 3a. Place tasks with an explicit user-chosen time FIRST so completed fallback & auto-scheduled items never overlap them
     fixedTimeTasks.forEach(({ task, targetDate }) => {
       const day = weekDays.find((d) => d.dateStr === targetDate);
       if (!day) return; // Target date is outside the current 7-day rolling window
@@ -364,11 +359,12 @@ window.QuestScheduler = (function () {
           : Math.max(15, task.durationMinutes || 30);
       const end = start + duration;
       const boss = isBossTask({ ...task, durationMinutes: duration });
-      const breakAfter = boss ? day.campfireMinutes : ambition.routineBreakMinutes;
 
+      // Reserve the exact task window first
       day.occupiedIntervals.push({
         start,
-        end: end + breakAfter,
+        end,
+        coreEnd: end,
         type: boss ? 'hard' : 'task'
       });
       day.scheduledTaskMinutes += duration;
@@ -409,8 +405,19 @@ window.QuestScheduler = (function () {
         completed: false
       });
 
-      if (boss && end + day.campfireMinutes <= ambition.workEndHour * 60) {
+      // Only add campfire break after a fixed-time boss task if it does NOT collide with another appointment/task
+      if (
+        boss &&
+        end + day.campfireMinutes <= ambition.workEndHour * 60 &&
+        !collidesWithOccupied(day, end, end + day.campfireMinutes, false)
+      ) {
         const campId = 'node-camp-' + task.id;
+        day.occupiedIntervals.push({
+          start: end,
+          end: end + day.campfireMinutes,
+          coreEnd: end + day.campfireMinutes,
+          type: 'campfire'
+        });
         day.nodes.push({
           id: campId,
           type: 'campfire',
@@ -426,16 +433,63 @@ window.QuestScheduler = (function () {
       }
     });
 
-    // Project sessions finished today (from the Bonus-World log) stay visible inside today's portal
+    // 3b. Place completed tasks onto Today's Overworld (without ever colliding with events or fixed tasks)
+    completedTodayTasks.forEach((t, idx) => {
+      const boss = isBossTask(t);
+      const dur = Math.max(15, t.durationMinutes || 30);
+      const explicitStart = t.scheduledStart || t.fixedStartTime;
+      const prefStart = explicitStart
+        ? timeToMin(explicitStart)
+        : (ambition.workStartHour + idx) * 60;
+      const slot = findCollisionFreeDoneSlot(todayObj, prefStart, dur);
+      const startTime = minToTime(slot.start);
+      const endTime = minToTime(slot.end);
+
+      todayObj.occupiedIntervals.push({
+        start: slot.start,
+        end: slot.end,
+        coreEnd: slot.end,
+        type: 'done'
+      });
+      todayObj.scheduledTaskMinutes += dur;
+      todayObj.nodes.push({
+        id: 'node-task-' + t.id,
+        taskId: t.id,
+        type: boss ? 'hard' : 'task',
+        isHard: boss,
+        isBoss: boss,
+        isFixedTime: Boolean(t.fixedStartTime),
+        title: t.title,
+        category: t.category || 'work',
+        importance: t.importance || 'normal',
+        timeAvailability: t.timeAvailability || 'flexible',
+        deadline: t.deadline || null,
+        dateStr: todayStr,
+        startTime,
+        endTime,
+        durationMinutes: dur,
+        hpTotal: t.hpTotal || dur,
+        hpRemaining: 0,
+        completed: true
+      });
+    });
+
+    // 3c. Project sessions finished today (from the Bonus-World log) stay visible without overlapping any appointment or task
     bonusLog
       .filter((e) => e.type === 'session' && e.date === todayStr)
       .forEach((e) => {
-        const start = timeToMin(e.startTime || '09:00');
-        const end = timeToMin(e.endTime || minToTime(start + (e.minutes || 60)));
-        todayObj.occupiedIntervals.push({ start, end, type: 'done' });
-        todayObj.scheduledTaskMinutes += e.minutes || end - start;
+        const dur = Math.max(15, e.minutes || 60);
+        const prefStart = e.startTime ? timeToMin(e.startTime) : null;
+        const slot = findCollisionFreeDoneSlot(todayObj, prefStart, dur);
+        todayObj.occupiedIntervals.push({
+          start: slot.start,
+          end: slot.end,
+          coreEnd: slot.end,
+          type: 'done_project'
+        });
+        todayObj.scheduledTaskMinutes += dur;
         todayObj.projectSessions[e.projectId] = (todayObj.projectSessions[e.projectId] || 0) + 1;
-        todayObj.projectLastEnd[e.projectId] = end;
+        todayObj.projectLastEnd[e.projectId] = slot.end;
         todayObj.nodes.push({
           id: 'node-logsess-' + e.id,
           type: 'project',
@@ -447,9 +501,9 @@ window.QuestScheduler = (function () {
           title: e.label,
           category: 'project',
           dateStr: todayStr,
-          startTime: minToTime(start),
-          endTime: minToTime(end),
-          durationMinutes: e.minutes || end - start,
+          startTime: minToTime(slot.start),
+          endTime: minToTime(slot.end),
+          durationMinutes: dur,
           completed: true
         });
       });
@@ -519,6 +573,7 @@ window.QuestScheduler = (function () {
     }
 
     const overflowTasks = [];
+    const unscheduledProjectSessions = [];
 
     // 4. Schedule each open task across the 7-day week
     openTasks.forEach((task) => {
@@ -638,6 +693,10 @@ window.QuestScheduler = (function () {
         if (isSession && !deadlineInWindow) {
           // Weekly target not reachable, but no deadline at risk -> gentle hint instead of overflow alarm
           projectShortfall[task.projectId] = (projectShortfall[task.projectId] || 0) + 1;
+          unscheduledProjectSessions.push({
+            ...task,
+            effectiveDuration: duration
+          });
         } else {
           overflowTasks.push({
             ...task,
@@ -648,11 +707,27 @@ window.QuestScheduler = (function () {
       }
     });
 
-    // 5. Sort each day's nodes chronologically, mark early hard tasks as Red Levels ('hard'),
-    // and crown the final regular task of each day as the End-of-Day Boss Castle ('boss')!
+    // 5. Sort each day's nodes chronologically, detect any manual fixed-time overlaps,
+    // mark early hard tasks as Red Levels ('hard'), and crown the final regular task as the End-of-Day Boss!
     // Project sessions ('project') live in the Bonus World and are never the day boss.
     weekDays.forEach((day, dIdx) => {
       day.nodes.sort((a, b) => timeToMin(a.startTime) - timeToMin(b.startTime));
+
+      // Detect any remaining time overlap (only possible if two manual fixed events/tasks share a time slot)
+      for (let i = 0; i < day.nodes.length; i++) {
+        const a = day.nodes[i];
+        const aStart = timeToMin(a.startTime);
+        const aEnd = timeToMin(a.endTime);
+        for (let j = i + 1; j < day.nodes.length; j++) {
+          const b = day.nodes[j];
+          const bStart = timeToMin(b.startTime);
+          const bEnd = timeToMin(b.endTime);
+          if (aStart < bEnd && bStart < aEnd) {
+            a.hasOverlapWarning = true;
+            b.hasOverlapWarning = true;
+          }
+        }
+      }
 
       const taskNodesOnDay = day.nodes.filter(
         (n) => n.type === 'task' || n.type === 'hard' || n.type === 'boss'
@@ -698,6 +773,7 @@ window.QuestScheduler = (function () {
       weekGroups,
       overflowTasks,
       projectShortfall,
+      unscheduledProjectSessions,
       ambition,
       chrono,
       effectiveMaxTaskMins
