@@ -1,10 +1,18 @@
-const CACHE_NAME = 'questday-v4';
+const CACHE_NAME = 'questday-v5';
 const ASSETS = [
   './',
   './index.html',
   './css/styles.css',
   './js/data.js',
   './js/scheduler.js',
+  './js/core.js',
+  './js/theme-paper.js',
+  './js/theme-zelda.js',
+  './js/theme-solo.js',
+  './js/views-shell.js',
+  './js/views-calendar.js',
+  './js/views-manage.js',
+  './js/modals.js',
   './js/app.js',
   './manifest.json',
   './assets/zelda-central.jpg',
